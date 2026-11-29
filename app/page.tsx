@@ -8,7 +8,6 @@ import { BUSINESS_JSON_LD } from "@/lib/schema";
 import TrustBadge from "@/components/TrustBadge";
 import ReviewsSection from "@/components/ReviewsSection";
 import HomeFaq, { homeFaqJsonLd } from "@/components/HomeFaq";
-import PromoBanner from "@/components/PromoBanner";
 
 const ease = [0.25, 0.4, 0.25, 1] as const;
 
@@ -110,27 +109,24 @@ export default function Home() {
           never describe answers the page doesn't show. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(homeFaqJsonLd) }} />
 
-      {/* Dated promotion. Removes itself when the window closes — see
-          lib/promo.ts. Above the hero because the delivery warning inside it
-          changes whether someone should book today. */}
       {/* The navbar is position:fixed and nothing in the layout reserves its
           height -- every page compensates for itself (the hero below used to
-          do it with paddingTop:80). These two strips sit above that, at the
-          very top of <main>, so they got no compensation at all:
+          do it with paddingTop:80). The offer strip sits above that, at the
+          very top of <main>, so it got no compensation at all: it was
+          position:absolute, reserved no height, and painted over the hero.
+          At 390px it wraps to three lines and covered 19px of the heading
+          above the H1.
 
-            - the Black Friday notice started at y=0 under a 72px navbar, so
-              72 of its 134px were hidden on a phone and ALL of it on desktop,
-              where it is one line. The delivery warning nobody could read.
-            - the offer strip was position:absolute, so it reserved no height
-              and painted over the hero. At 390px it wraps to three lines and
-              covered 19px of the heading above the H1.
+          This wrapper reserves the navbar once and the strip is in normal
+          flow inside it, so it pushes the hero down instead of sitting on
+          top of it however far its text wraps. NAV_H must track the
+          navbar's unscrolled height in components/Navbar.tsx.
 
-          One wrapper reserves the navbar once, and both strips are in normal
-          flow inside it, so they push the hero down instead of sitting on
-          top of it however far their text wraps. NAV_H must track the
-          navbar's unscrolled height in components/Navbar.tsx. */}
+          A dated Black Friday notice used to sit here too, above the strip.
+          It and lib/promo.ts were removed when the week ended (2026-11-29).
+          If another dated notice is ever added, it goes inside this wrapper
+          for the same reason. */}
       <div style={{ paddingTop: NAV_H }}>
-        <PromoBanner />
         {/* Offer strip */}
         <AnimatePresence>
           {!promoDismissed && (

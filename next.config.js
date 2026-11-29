@@ -7,6 +7,13 @@ const nextConfig = {
   // canonical hostname instead of just hinting at it via <link rel=canonical>.
   async redirects() {
     return [
+      // The Black Friday notice page is gone (the week ended 2026-11-29), but
+      // the owner shared its link over WhatsApp during the week. Those
+      // messages do not expire, so the URL keeps working and lands on the
+      // homepage instead of a 404. Temporary, not permanent: a 308 is cached
+      // by browsers forever, and /black-friday is a path we may well want
+      // back next November.
+      { source: "/black-friday", destination: "/", permanent: false },
       {
         source: "/:path*",
         has: [{ type: "host", value: "www.starexlaundrydryclean.ca" }],

@@ -20,8 +20,6 @@ const PAY_DEFAULT: "later" | "card" = "later";
 import EstimateBill from "@/components/EstimateBill";
 import TrustBadge from "@/components/TrustBadge";
 import BookingReviews from "@/components/BookingReviews";
-import PromoBanner from "@/components/PromoBanner";
-import PromoBookingNotice from "@/components/PromoBookingNotice";
 import ItemPicker from "@/components/ItemPicker";
 import WeightPicker from "@/components/WeightPicker";
 
@@ -372,10 +370,6 @@ function BookPageInner() {
 
   return (
     <div>
-
-      {/* Dated promotion — the delivery warning belongs here most of all,
-          where someone is about to commit to a pickup. */}
-      <PromoBanner />
 
       {/* Progress bar strip */}
       <div style={{ background: "var(--brand)", paddingTop: 0, paddingBottom: 0 }}>
@@ -905,10 +899,6 @@ function BookPageInner() {
                     })}
                   </div>
                 </div>
-
-                {/* The Black Friday delivery warning, at the point of
-                    decision. Renders nothing outside the offer window. */}
-                <PromoBookingNotice />
 
                 {/* Rating and reviews next to the button that commits the
                     order (per client). Both render nothing unless there is
