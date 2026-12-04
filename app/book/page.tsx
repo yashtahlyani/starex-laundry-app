@@ -9,6 +9,7 @@ import {
   CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS,
 } from "@/lib/pricing";
 import { getSource } from "@/lib/attribution";
+import { findLockerSite, lockerNote, lockerAddress } from "@/lib/lockers";
 import StripeCardStep, { type SavedCard } from "@/components/StripeCardStep";
 
 // Whether the booking form starts on "pay later" or "save a card now".
@@ -20,6 +21,7 @@ const PAY_DEFAULT: "later" | "card" = "later";
 import EstimateBill from "@/components/EstimateBill";
 import TrustBadge from "@/components/TrustBadge";
 import BookingReviews from "@/components/BookingReviews";
+import BookHeadline from "@/components/BookHeadline";
 import ItemPicker from "@/components/ItemPicker";
 import WeightPicker from "@/components/WeightPicker";
 
@@ -114,6 +116,13 @@ function BookPageInner() {
   const preselectedService = searchParams.get("service");
   const validPreselect = services.some(s => s.id === preselectedService) ? preselectedService! : "";
   const comboParam = searchParams.get("combo") === "1";
+  /**
+   * Set when the resident arrived from the QR code on a locker bank, e.g.
+   * /book?locker=peel-court. An unrecognised or inactive slug gives null and
+   * the booking behaves exactly like any other, minimum included -- nothing
+   * can waive the floor except a building actually listed in lib/lockers.ts.
+   */
+  const lockerSite = findLockerSite(searchParams.get("locker"));
 
   // Arriving from a specific service's "Book this service" CTA — skip the
   // service-selection step entirely since it's already chosen, straight to Schedule.
@@ -147,7 +156,7 @@ function BookPageInner() {
   const stepIndex = Math.min(step, stepIds.length - 1);
   const current = stepIds[stepIndex];
 
-  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo });
+  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo, waiveMinimum: !!lockerSite });
   // The same basket priced without the combo, so the flow can admit when the
   // combo it is pushing would actually cost more (small baskets: the flat $50
   // sits above the $40 minimum).
@@ -234,7 +243,15 @@ function BookPageInner() {
     if (!form.name.trim())        e.name    = "Please enter your full name";
     if (!validateEmail(form.email)) e.email  = "Enter a valid email";
     if (!validatePhone(form.phone)) e.phone  = "Enter a valid phone number";
-    if (form.address.trim().length < 8) e.address = "Enter your full pickup address";
+    // At a locker the driver goes to the bank, not the unit, so the resident
+    // gives a suite number instead of a street address -- "1204" is four
+    // characters and must not be rejected for being short. The full address
+    // is composed from the building on submit.
+    if (lockerSite) {
+      if (!form.address.trim()) e.address = "Enter your suite or unit number";
+    } else if (form.address.trim().length < 8) {
+      e.address = "Enter your full pickup address";
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -268,7 +285,11 @@ function BookPageInner() {
       const sizeNote = form.size
         ? `Order size: ${ORDER_SIZES.find(o => o.id === form.size)?.label ?? form.size} (${ORDER_SIZES.find(o => o.id === form.size)?.hint ?? ""}).`
         : "";
+      // The locker marker leads, ahead of even the size: it is what tells
+      // staff at weigh-in not to apply the $40 floor, and a note that gets
+      // truncated or skim-read must not lose it. See lib/lockers.ts.
       const combinedNotes = [
+        lockerSite ? lockerNote(lockerSite, form.address) : "",
         sizeNote,
         isCombo ? comboNote : "",
         form.notes.trim(),
@@ -286,7 +307,10 @@ function BookPageInner() {
           name: form.name,
           email: form.email,
           phone: form.phone,
-          address: form.address,
+          // At a locker, form.address holds the suite number the resident
+          // typed; the driver needs the building. Composed here so the order
+          // records somewhere a van can actually go.
+          address: lockerSite ? lockerAddress(lockerSite, form.address) : form.address,
           date: form.date,
           timeSlot: form.time,
           notes: combinedNotes || undefined,
@@ -388,6 +412,29 @@ function BookPageInner() {
       </div>
 
       <section style={{ maxWidth: 960, margin: "0 auto", padding: "40px 24px 80px" }}>
+        {/* A resident scanning the QR beside the bank needs to see straight
+            away that the link worked and which building it put them in.
+            Without this the first sign that the no-minimum promise applied
+            would be the final bill. */}
+        {lockerSite && (
+          <div style={{
+            display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 24,
+            background: "#F0F9F4", border: "1px solid #BBE5CA", borderRadius: 14,
+            padding: "14px 18px",
+          }}>
+            <Package size={17} style={{ flexShrink: 0, marginTop: 2, color: "#15803D" }} />
+            <div>
+              <p style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9rem", color: "#14532D", margin: 0 }}>
+                Locker booking &mdash; {lockerSite.building}
+              </p>
+              <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.82rem", color: "#166534", margin: "4px 0 0", lineHeight: 1.55 }}>
+                <strong>No minimum order</strong> &mdash; even one shirt is fine. Leave your bag in the locker
+                any time; we collect from the bank in your lobby, so you do not need to be home.
+              </p>
+            </div>
+          </div>
+        )}
+
         {isCombo && (
           <div style={{
             display: "flex", alignItems: "center", gap: 10, marginBottom: 24,
@@ -459,7 +506,7 @@ function BookPageInner() {
                 </p>
 
                 {isPerLbService(form.service) ? (
-                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} />
+                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} waiveMinimum={!!lockerSite} />
                 ) : (
                   <ItemPicker serviceId={form.service} selection={selection} onChange={setSelection} />
                 )}
@@ -481,8 +528,9 @@ function BookPageInner() {
                         The combo costs ${Math.abs(estimate.comboSavingCad ?? 0).toFixed(2)} more for what you&apos;ve picked.
                       </p>
                       <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.82rem", color: "#92400E", margin: "4px 0 10px", lineHeight: 1.55 }}>
-                        The {DRY_CLEAN_COMBO.tagline} deal is a flat ${DRY_CLEAN_COMBO.priceCad}, which is above the
-                        ${MINIMUM_ORDER.standardCad} minimum — so on a smaller basket you&apos;d pay less item by item.
+                        The {DRY_CLEAN_COMBO.tagline} deal is a flat ${DRY_CLEAN_COMBO.priceCad}
+                        {lockerSite ? "" : <>, which is above the ${MINIMUM_ORDER.standardCad} minimum</>} &mdash; so on
+                        a smaller basket you&apos;d pay less item by item.
                         Add a few more pieces and it turns in your favour.
                       </p>
                       <button
@@ -497,7 +545,7 @@ function BookPageInner() {
                 )}
 
                 {!isCombo && form.service === "dry-clean" && !estimate.isEmpty && (() => {
-                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true });
+                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true, waiveMinimum: !!lockerSite });
                   const saving = estimate.total - withCombo.total;
                   if (saving <= 0.01) return null;
                   return (
@@ -664,7 +712,9 @@ function BookPageInner() {
                     { key: "name",    label: "Full name",      type: "text",  placeholder: "Jane Smith" },
                     { key: "email",   label: "Email address",  type: "email", placeholder: "jane@example.com" },
                     { key: "phone",   label: "Phone number",   type: "tel",   placeholder: "(437) 607-7251" },
-                    { key: "address", label: "Pickup address", type: "text",  placeholder: "123 Main St, Brampton, ON L6Y 1N7" },
+                    lockerSite
+                      ? { key: "address", label: `Suite / unit number at ${lockerSite.building}`, type: "text", placeholder: "e.g. 1204" }
+                      : { key: "address", label: "Pickup address", type: "text",  placeholder: "123 Main St, Brampton, ON L6Y 1N7" },
                   ] as { key: keyof FormState; label: string; type: string; placeholder: string }[]).map(({ key, label, type, placeholder }) => (
                     <div key={key}>
                       <label style={labelStyle}>{label}</label>
@@ -714,7 +764,7 @@ function BookPageInner() {
                     { label: "Name",    value: form.name },
                     { label: "Email",   value: form.email },
                     { label: "Phone",   value: form.phone },
-                    { label: "Address", value: form.address },
+                    { label: lockerSite ? "Locker" : "Address", value: lockerSite ? lockerAddress(lockerSite, form.address) : form.address },
                     form.notes ? { label: "Notes", value: form.notes } : null,
                   ].filter(Boolean) as { label: string; value: string | undefined }[]).map(({ label, value }) => (
                     <div key={label} style={{ display: "flex", gap: 16 }}>
@@ -766,8 +816,11 @@ function BookPageInner() {
                 </div>
 
                 <p style={{ color: "#8C8C8C", fontSize: "0.8125rem", marginBottom: 16, fontFamily: "Kodchasan, sans-serif" }}>
-                  Prices shown {HST_LABEL}. ${MINIMUM_ORDER.standardCad} minimum order value before HST applies
-                  (${MINIMUM_ORDER.detailingCad} for Car &amp; Sofa Detailing). Free pickup &amp; delivery included.
+                  Prices shown {HST_LABEL}.{" "}
+                  {lockerSite
+                    ? <>No minimum order on locker bookings &mdash; even one shirt is fine. Pickup &amp; delivery included.{" "}</>
+                    : <>${MINIMUM_ORDER.standardCad} minimum order value before HST applies
+                        (${MINIMUM_ORDER.detailingCad} for Car &amp; Sofa Detailing). Free pickup &amp; delivery included.{" "}</>}
                   We confirm the final price with you before any work begins.
                 </p>
 
@@ -962,11 +1015,13 @@ function BookPageInner() {
               </div>
               <div style={{ marginTop: 20, background: "#F2F2F2", borderRadius: 10, padding: "11px 14px" }}>
                 <p style={{ color: "#B30F14", fontSize: "0.8125rem", fontWeight: 700, fontFamily: "Kodchasan, sans-serif" }}>
-                  {isCombo
-                    ? `${DRY_CLEAN_COMBO.tagline} combo — minimum order already met`
-                    : form.service === "detailing"
-                      ? `$${MINIMUM_ORDER.detailingCad} minimum order value`
-                      : `$${MINIMUM_ORDER.standardCad} minimum order value`}
+                  {lockerSite
+                    ? "No minimum order — locker booking"
+                    : isCombo
+                      ? `${DRY_CLEAN_COMBO.tagline} combo — minimum order already met`
+                      : form.service === "detailing"
+                        ? `$${MINIMUM_ORDER.detailingCad} minimum order value`
+                        : `$${MINIMUM_ORDER.standardCad} minimum order value`}
                 </p>
               </div>
             </div>
@@ -1001,7 +1056,11 @@ function BookPageInner() {
                   );
                 })}
                 <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.7rem", color: "#8C8C8C" }}>
-                  Prices shown {HST_LABEL}. ${MINIMUM_ORDER.standardCad} minimum order value before HST applies. Free pickup & delivery included.
+                  Prices shown {HST_LABEL}.{" "}
+                  {lockerSite
+                    ? "No minimum order on locker bookings."
+                    : `$${MINIMUM_ORDER.standardCad} minimum order value before HST applies.`}{" "}
+                  Free pickup &amp; delivery included.
                 </p>
               </div>
             )}
@@ -1049,15 +1108,11 @@ export default function BookPage() {
         <h1 style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "clamp(1.5rem,3vw,2rem)", letterSpacing: "-0.025em", lineHeight: 1.15, color: "#161616", marginBottom: 10 }}>
           Book laundry pickup in Brampton &amp; Mississauga
         </h1>
-        {/* The threshold is read from the price list, not typed: a second
-            hand-written copy of a number is how this site has gone stale
-            before. Says "or more" rather than "over" (the owner's word),
-            because an order of exactly the minimum qualifies -- "over" would
-            tell customers something the booking flow does not do, and would
-            contradict the FAQ, which already says "or more". */}
-        <p style={{ color: "#6B6B6B", fontSize: "1rem", lineHeight: 1.65, margin: 0, fontFamily: "Kodchasan, sans-serif" }}>
-          Free pickup &amp; delivery across Brampton &amp; Mississauga on orders of ${MINIMUM_ORDER.standardCad} or more.
-        </p>
+        {/* Server-rendered for crawlers, but swaps itself for the locker
+           wording after mount when the resident arrived from a bank QR
+           code -- otherwise this line would promise a $40 minimum directly
+           above a banner saying there is none. See components/BookHeadline. */}
+        <BookHeadline />
       </section>
 
       <Suspense fallback={<div style={{ minHeight: "60vh", background: "#FFFFFF" }} />}>

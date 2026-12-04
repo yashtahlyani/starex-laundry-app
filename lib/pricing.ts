@@ -119,6 +119,11 @@ export const DRY_CLEAN_COMBO = {
 // known until staff weigh/count the order after pickup. We pre-authorize this
 // minimum-charge floor at booking time and capture the real (possibly higher)
 // amount from the admin dashboard once the order is weighed in.
+// NOTE: currently unused -- booking moved to "pay when it is ready" on
+// 2026-11-07, so nothing is pre-authorized at booking any more. If card
+// pre-auth is ever wired back up, this must take the locker waiver too
+// (lib/lockers.ts): holding $40 against a resident who dropped in one shirt
+// is the same bug in a worse place, because it touches their actual card.
 export function estimateOrderAmountCents(serviceId: string): number {
   const minimum = serviceId === "detailing" ? MINIMUM_ORDER.detailingCad : MINIMUM_ORDER.standardCad;
   return Math.round(minimum * 100);
@@ -455,13 +460,30 @@ export function buildEstimate(opts: {
   selection?: ItemSelection;
   weightLbs?: number | null;
   isCombo?: boolean;
+  /**
+   * Drops the minimum order value to zero for this estimate.
+   *
+   * Only locker bookings pass this (see lib/lockers.ts). A resident who puts
+   * one shirt in the lobby bank is charged for one shirt, which is what the
+   * building was promised -- without it applyMinimum below would quietly
+   * raise a $4.99 shirt to $40.
+   *
+   * It is an argument rather than a module-level setting because the same
+   * build of the site serves both kinds of order, often in the same minute.
+   */
+  waiveMinimum?: boolean;
 }): Estimate {
   const { serviceId, selection = {}, weightLbs = null } = opts;
   // The combo is a discount for giving us time; a same-day order is the
   // opposite of that, so it never applies however it arrives here.
   const isCombo = serviceId === "express" ? false : (opts.isCombo ?? false);
 
-  const minimumCad = serviceId === "detailing" ? MINIMUM_ORDER.detailingCad : MINIMUM_ORDER.standardCad;
+  // A waived minimum is a floor of zero, so every downstream consumer --
+  // EstimateBill, formatEstimateNote -- stops mentioning a minimum on its
+  // own, because they all key off minimumApplied rather than the constant.
+  const minimumCad = opts.waiveMinimum
+    ? 0
+    : serviceId === "detailing" ? MINIMUM_ORDER.detailingCad : MINIMUM_ORDER.standardCad;
   const base = {
     minimumCad,
     combo: null as Estimate["combo"],
@@ -619,7 +641,11 @@ export function buildEstimate(opts: {
     // Priced the same basket without the combo to compare. Safe from
     // recursion: the inner call passes isCombo false, which returns here.
     comboSavingCad: isCombo
-      ? round2(buildEstimate({ serviceId, selection, isCombo: false }).total - total)
+      // waiveMinimum has to travel into this call too. Without it the
+      // comparison is a no-minimum combo against a $40-floored itemized
+      // basket, which would tell a locker customer the combo saves them
+      // money when it does not.
+      ? round2(buildEstimate({ serviceId, selection, isCombo: false, waiveMinimum: opts.waiveMinimum }).total - total)
       : null,
   };
 }

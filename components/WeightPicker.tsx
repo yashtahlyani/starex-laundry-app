@@ -18,10 +18,14 @@ export default function WeightPicker({
   serviceId,
   weightLbs,
   onChange,
+  waiveMinimum = false,
 }: {
   serviceId: string;
   weightLbs: number | null;
   onChange: (lbs: number | null) => void;
+  /** Locker bookings have no minimum, so the break-even line below would be
+   *  telling a resident about a floor that will not be charged. */
+  waiveMinimum?: boolean;
 }) {
   const plan = PLANS.find(p => p.id === serviceId);
   const rate = plan?.price ?? 0;
@@ -90,8 +94,10 @@ export default function WeightPicker({
 
       <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.8rem", color: "#6B6B6B", marginTop: 14, lineHeight: 1.6 }}>
         A rough number is fine — we weigh everything at pickup and the price is confirmed from the real
-        weight, not this estimate. Under about {breakEvenLbs} lb the ${MINIMUM_ORDER.standardCad} minimum
-        order value is what applies.
+        weight, not this estimate.{" "}
+        {waiveMinimum
+          ? "There is no minimum on a locker booking, so you pay for the weight we record."
+          : <>Under about {breakEvenLbs} lb the ${MINIMUM_ORDER.standardCad} minimum order value is what applies.</>}
       </p>
     </div>
   );

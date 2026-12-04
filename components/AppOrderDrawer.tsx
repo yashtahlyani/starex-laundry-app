@@ -8,6 +8,7 @@ import { StatusBadge, PaymentBadge, ProgressTrack, NEXT_STATUS, STATUS_META } fr
 import { getItemTracking } from "@/lib/itemTracking";
 import { getDeliveryRequest } from "@/lib/deliveryRequest";
 import { orderCodeColor } from "@/lib/orderCode";
+import { isLockerOrder } from "@/lib/lockers";
 import {
   calculateHst, isPerLbService, PLANS, MINIMUM_ORDER,
 } from "@/lib/pricing";
@@ -770,20 +771,32 @@ export default function AppOrderDrawer({
                       on its own (STX-966934: 6.61 lb recorded as 20). Enter
                       the real weight; the floor is applied here. */}
                   {byWeight && (() => {
+                    // A locker order has no minimum: the building was told
+                    // "even one shirt is fine", and this panel is where that
+                    // promise is either kept or quietly broken. Detected from
+                    // the marker the booking put in the notes -- see
+                    // lib/lockers.ts. If someone edits that marker out of the
+                    // notes, the floor comes back; that is why it is ugly.
+                    const noMinimum = isLockerOrder(order?.notes);
+                    const floor = noMinimum ? 0 : MINIMUM_ORDER.standardCad;
                     const lbs = parseFloat(pendingWeight.replace(/[^\d.]/g, ""));
                     if (!Number.isFinite(lbs) || lbs <= 0) return (
                       <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.75rem", color: "#8C8C8C" }}>
-                        Enter what the scale actually said — never round up to the minimum. The ${MINIMUM_ORDER.standardCad} minimum is applied automatically.
+                        Enter what the scale actually said.{" "}
+                        {noMinimum
+                          ? "Locker order — no minimum applies, however light it is."
+                          : <>Never round up to the minimum. The ${MINIMUM_ORDER.standardCad} minimum is applied automatically.</>}
                       </p>
                     );
                     const rate = PLANS.find(p => p.id === order?.service)?.price ?? 0;
                     const raw = Math.round(lbs * rate * 100) / 100;
-                    const below = raw < MINIMUM_ORDER.standardCad;
-                    const sub = below ? MINIMUM_ORDER.standardCad : raw;
+                    const below = raw < floor;
+                    const sub = below ? floor : raw;
                     return (
                       <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.75rem", color: below ? "#B45309" : "#4A4A4A", lineHeight: 1.6 }}>
                         {lbs} lb × ${rate.toFixed(2)}/lb = ${raw.toFixed(2)}
                         {below && <> — under the ${MINIMUM_ORDER.standardCad} minimum, so <strong>${sub.toFixed(2)}</strong> applies</>}
+                        {noMinimum && <> — <strong>locker order, no minimum</strong></>}
                         {" "}· total with HST <strong>${calculateHst(sub).total.toFixed(2)}</strong>
                       </p>
                     );
