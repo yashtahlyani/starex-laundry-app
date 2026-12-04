@@ -249,6 +249,21 @@ export const CATALOG: CatalogTab[] = [
           { name: "Jump Suit", price: 29.99, from: true },
           { name: "Dress Formal / Evening", price: 29.99, from: true },
           { name: "Kurta Pyjama", price: 19.99, from: true, pieces: 2 },
+          // Added per the owner, WhatsApp 1 Dec 2026: "Gents kurta -
+          // 12.99, Ladies kurti - 14.99, in dry cleaning and same day
+          // dry cleaning as well".
+          //
+          // Same-day needs no second entry: the express service prices
+          // this very list and adds EXPRESS_SURCHARGE_RATE on top, so
+          // these land there automatically at $19.49 and $22.49. A
+          // duplicate entry would show the garment twice.
+          //
+          // Placed directly under Kurta Pyjama on purpose. That line is
+          // a two-piece set at $19.99; without a single-kurta line
+          // beside it, someone sending one kurta picks it and pays $7
+          // over the odds.
+          { name: "Gents Kurta", price: 12.99, from: true },
+          { name: "Ladies Kurti", price: 14.99, from: true },
           // Out of the combo per the owner, 27 Nov 2026: at $39.99 a single
           // parka is most of the $50 the whole 5-piece deal costs.
           { name: "Parka / Canada Goose Style Jacket", price: 39.99, from: true, comboExcluded: true },
