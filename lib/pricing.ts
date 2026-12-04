@@ -249,7 +249,9 @@ export const CATALOG: CatalogTab[] = [
           { name: "Jump Suit", price: 29.99, from: true },
           { name: "Dress Formal / Evening", price: 29.99, from: true },
           { name: "Kurta Pyjama", price: 19.99, from: true, pieces: 2 },
-          { name: "Parka / Canada Goose Style Jacket", price: 39.99, from: true },
+          // Out of the combo per the owner, 27 Nov 2026: at $39.99 a single
+          // parka is most of the $50 the whole 5-piece deal costs.
+          { name: "Parka / Canada Goose Style Jacket", price: 39.99, from: true, comboExcluded: true },
           { name: "Punjabi Suit 2 Pcs", price: 24.99, from: true, pieces: 2 },
           { name: "Saree", price: 29.99, from: true },
         ],
@@ -276,7 +278,12 @@ export const CATALOG: CatalogTab[] = [
           { name: "King Duvet / Comforter / Quilt", price: 39.99, from: true, bedding: true },
           { name: "Queen Duvet / Comforter / Quilt", price: 29.99, from: true, bedding: true },
           { name: "Single Duvet / Comforter / Quilt", price: 22.99, from: true, bedding: true },
-          { name: "Feather Duvet / Comforter / Blanket", price: 49.99, from: true, bedding: true },
+          // Out of the combo per the owner, 27 Nov 2026. The combo includes
+          // "1 blanket or quilt", and every other duvet here still qualifies
+          // — but a feather one is $49.99 on its own, which is the combo
+          // price for one piece instead of five. `bedding` stays true: it is
+          // still a duvet, it just cannot be the free one.
+          { name: "Feather Duvet / Comforter / Blanket", price: 49.99, from: true, bedding: true, comboExcluded: true },
         ],
       },
       {
