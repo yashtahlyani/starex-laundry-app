@@ -313,7 +313,10 @@ export const CATALOG: CatalogTab[] = [
           { name: "Sleeping Bag", price: 29.99, from: true, bedding: true },
           { name: "Small Rug", price: 49.99, from: true, comboExcluded: true },
           { name: "Big Rug", price: 99.99, from: true, comboExcluded: true },
-          { name: "Shoes", price: 19.99, from: true, comboExcluded: true },
+          // Raised from $19.99 per the owner, WhatsApp 6 Dec 2026:
+          // "please edit the shoe dry cleaning prices to 29.99". Stays
+          // out of the combo, as it already was.
+          { name: "Shoes", price: 29.99, from: true, comboExcluded: true },
         ],
       },
       {
