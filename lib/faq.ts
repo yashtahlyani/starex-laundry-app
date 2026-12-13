@@ -1,16 +1,22 @@
 import {
   SERVICE_AREA, MINIMUM_ORDER, DRY_CLEAN_COMBO, PLANS, MEMBERSHIP,
-  PHONE, itemKey, lookupCatalogItem,
+  PHONE, EXPRESS_SURCHARGE_RATE, itemKey, lookupCatalogItem,
 } from "./pricing";
 import { SITE_ORIGIN } from "./site";
 
 /**
- * The fourteen questions the owner wrote, in one place.
+ * The sixteen questions the owner wrote, in one place.
  *
  * Six of them appear on the homepage, just before the booking call to action
  * (his choice, 2026-11-21 — the questions that stop someone booking, answered
- * at the moment they decide). All fourteen appear on /faq. One list, so the
+ * at the moment they decide). All sixteen appear on /faq. One list, so the
  * homepage and the FAQ page can never drift into saying different things.
+ *
+ * Stains and colour transfer were added on his instruction, WhatsApp
+ * 13 Dec 2026. He sent them written out; the wording below is his, with the
+ * em dashes and the hand-typed "$40" and phone number replaced, because
+ * PLAIN_TEXT rejects the first and this file does not keep a second copy of
+ * a number that can go stale.
  *
  * Two constraints came with the original set and still hold.
  *
@@ -101,6 +107,16 @@ export const FAQS: Faq[] = [
     id: "how-to-book",
     q: "How do I book a pickup?",
     a: `Book online in about a minute, or call ${PHONE}. Choose your service, pick a pickup day and time window, and tell us where to collect from.`,
+  },
+  {
+    id: "stains",
+    q: "Do you remove stains?",
+    a: `Yes. Stain treatment is free with every dry cleaning order in ${SERVICE_AREA}, assessed on inspection. Wine, grease, ink and coffee stains are treated at no extra charge. Free pickup and delivery on orders of $${MINIMUM_ORDER.standardCad} or more. Book online or call ${PHONE}.`,
+  },
+  {
+    id: "colour-transfer",
+    q: "My new clothes got colour transfer in the wash at home. Can a dry cleaner fix it?",
+    a: `Often yes, if you act fast. Colour transfer, where dye bleeds from one garment onto another, is common with new kurtas, sarees, shirts and other new garments washed at home. Do not tumble dry the garment, as heat sets the colour permanently. Keep it damp and call Starex in ${SERVICE_AREA} right away: stain and colour transfer treatment is free with every dry cleaning order, assessed on inspection. Free pickup and delivery on orders of $${MINIMUM_ORDER.standardCad} or more, and same day dry cleaning is available at ${EXPRESS_SURCHARGE_RATE * 100}% extra, subject to that day's capacity. Call or WhatsApp ${PHONE}, or book online.`,
   },
 ];
 
