@@ -1,5 +1,20 @@
 /**
- * Buildings with a Starex locker bank in the lobby.
+ * Helpers for orders booked at a Starex locker bank.
+ *
+ * WHERE THE BUILDINGS THEMSELVES LIVE
+ *
+ * Not here, as of 15 Dec 2026. They are rows in `locker_sites`, with their
+ * doors in `locker_compartments` (supabase/2026-12-15-locker-banks.sql),
+ * reached through lib/services/locker.service.ts.
+ *
+ * The hardcoded array this file used to carry could say which buildings
+ * existed but never which doors were free -- and "which locker is free" is the
+ * entire question a resident standing in a lobby is asking. A constant also
+ * meant a deploy to switch a building on. Both are now database rows.
+ *
+ * What stayed here is the part that is still about an *order* rather than a
+ * site: composing the note and the pickup address, and answering "was this
+ * booked at a locker?" at weigh-in.
  *
  * WHY THIS EXISTS
  *
@@ -18,19 +33,18 @@
  *
  * ADDING A BUILDING
  *
- * One entry below, then deploy. The resident-facing link is
+ * Insert a row in `locker_sites` with `active = false`, insert its doors in
+ * `locker_compartments`, fit and initialise the locks (recording
+ * dev_access_right_uuid, time_code and random_id against each door -- see
+ * section 5 of LOCKER-PROGRAM-PLAN.md), then set `active = true`. The site
+ * appears on /lockers and in the homepage entry with no deploy.
  *
- *     https://starexlaundrydryclean.ca/book?locker=<slug>
+ * The resident-facing link printed on the sign is
  *
- * which is what goes on the sign and the QR code beside the bank.
+ *     https://starexlaundrydryclean.ca/l/<slug>
  *
- *     {
- *       slug: "peel-court",
- *       building: "Peel Court Condos",
- *       address: "123 Main St, Brampton, ON L6Y 1N7",
- *       compartments: 6,
- *       active: true,
- *     }
+ * and `/book?locker=<slug>` still works as the older alias, because it is in
+ * the building deck and may already be printed.
  *
  * ON GUESSING A SLUG
  *
@@ -64,11 +78,11 @@ export type LockerSite = {
 };
 
 /**
- * No building has signed yet, so this is empty and the whole locker path is
- * inert: every booking takes the ordinary $40 minimum. Nothing can waive the
- * minimum until a real building is listed here.
+ * The shape the booking form needs: enough to show the resident which building
+ * she is booking, and to compose an address a van can drive to. Fetched from
+ * /api/lockers/<slug>, which reads `locker_sites`.
  */
-export const LOCKER_SITES: LockerSite[] = [];
+export type LockerSiteSummary = Pick<LockerSite, "slug" | "building" | "address">;
 
 /**
  * Marks a locker order in the order's notes.
@@ -80,45 +94,33 @@ export const LOCKER_SITES: LockerSite[] = [];
  * It is deliberately ugly. Staff edit notes, and quietly deleting this
  * marker would put the $40 floor back on a resident who was promised none,
  * so it needs to look like something you do not casually remove.
+ *
+ * BEING RETIRED. `orders.locker_site_id` is now set on every locker booking
+ * and is the source of truth a human cannot edit away. This marker stays only
+ * so that orders placed before 15 Dec 2026 still read correctly at weigh-in;
+ * once none are open, `isLockerOrder` and this constant can both go.
  */
 export const LOCKER_NOTE_MARKER = "[LOCKER]";
 
-/** The site for a ?locker= value, or null for anything unrecognised. */
-export function findLockerSite(slug: string | null | undefined): LockerSite | null {
-  if (!slug) return null;
-  const want = slug.trim().toLowerCase();
-  return LOCKER_SITES.find(s => s.active && s.slug === want) ?? null;
-}
-
 /** The note that travels with the order, read by staff and by the drawer. */
-export function lockerNote(site: LockerSite, suite: string): string {
+export function lockerNote(site: LockerSiteSummary, suite: string): string {
   const unit = suite.trim();
-  return `${LOCKER_NOTE_MARKER} ${site.building}${unit ? `, Suite ${unit}` : ""} — locker bank in the lobby. No minimum order on locker bookings.`;
+  return `${LOCKER_NOTE_MARKER} ${site.building}${unit ? `, Suite ${unit}` : ""} \u2014 locker bank in the lobby. No minimum order on locker bookings.`;
 }
 
 /**
  * Whether an order was booked at a locker. Used at weigh-in, where the $40
  * floor would otherwise be applied to the price staff actually charge.
+ *
+ * Reads the notes marker, so it only answers for orders that carry one. New
+ * code should prefer `orders.locker_site_id is not null`; see above.
  */
 export function isLockerOrder(notes: string | null | undefined): boolean {
   return (notes ?? "").includes(LOCKER_NOTE_MARKER);
 }
 
 /** The pickup address recorded for a locker order. */
-export function lockerAddress(site: LockerSite, suite: string): string {
+export function lockerAddress(site: LockerSiteSummary, suite: string): string {
   const unit = suite.trim();
-  return `${site.building}, ${site.address}${unit ? ` — Suite ${unit}` : ""}`;
-}
-
-// Build-time guards. A duplicate or malformed slug would send a resident's
-// laundry to the wrong building, which is not a thing to find out in a lobby.
-const seen = new Set<string>();
-for (const s of LOCKER_SITES) {
-  if (!/^[a-z0-9-]+$/.test(s.slug)) {
-    throw new Error(`Locker slug "${s.slug}" must be lowercase letters, numbers and hyphens.`);
-  }
-  if (seen.has(s.slug)) throw new Error(`Two locker sites share the slug "${s.slug}".`);
-  seen.add(s.slug);
-  if (s.compartments < 1) throw new Error(`Locker site "${s.slug}" has no compartments.`);
-  if (s.address.trim().length < 8) throw new Error(`Locker site "${s.slug}" needs a full street address.`);
+  return `${site.building}, ${site.address}${unit ? ` \u2014 Suite ${unit}` : ""}`;
 }

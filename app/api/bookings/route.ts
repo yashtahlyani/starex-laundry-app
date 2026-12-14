@@ -13,6 +13,8 @@ import {
   isCustomerBlocked, getClosedWindows, isWindowClosed,
   BLOCKED_CUSTOMER_MESSAGE, CLOSED_WINDOW_MESSAGE,
 } from "@/lib/availability";
+import { LockerService, LockerFullError } from "@/lib/services/locker.service";
+import type { CompartmentKind } from "@/lib/repositories/locker.repository";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +57,15 @@ type BookingRequest = {
   // How the visitor arrived (see lib/attribution.ts). Client-supplied and
   // therefore untrusted — only ever shown to staff, never acted on.
   source?: { source?: string; medium?: string; campaign?: string; landedOn?: string };
+  // Set when the resident came from the QR code on a locker bank. Untrusted
+  // like everything else here: the slug is re-resolved against the database
+  // below, and an unknown or inactive slug is simply not a locker booking. It
+  // is what authorises waiving the minimum, so it is never taken on the
+  // client's word — see lib/lockers.ts on why that matters.
+  lockerSlug?: string;
+  // Rough order size from the booking form, used to prefer a tall hanging bay
+  // over a cubby. A preference only: a refusal is worse than the wrong size.
+  size?: string;
 };
 
 export async function POST(req: NextRequest) {
@@ -90,7 +101,7 @@ export async function POST(req: NextRequest) {
   try { body = await req.json(); }
   catch { return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }); }
 
-  const { service, name, email, phone, address, date, timeSlot, notes, estimateNote, stripeCustomerId, stripePaymentMethodId, cardBrand, cardLast4, source } = body;
+  const { service, name, email, phone, address, date, timeSlot, notes, estimateNote, stripeCustomerId, stripePaymentMethodId, cardBrand, cardLast4, source, lockerSlug, size } = body;
   if (!service || !name || !email || !phone || !address || !date || !timeSlot) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
@@ -190,6 +201,22 @@ export async function POST(req: NextRequest) {
       if (match?.length) ownerUserId = match[0].id;
     }
 
+    // Appended rather than stored separately: notes already surface in the
+    // admin drawer, the CSV export and the order's own status history, so the
+    // estimate lands everywhere staff already look. Combined length is bounded
+    // by the two caps checked above.
+    // Staff-created orders are labelled as such, so months later nobody has to
+    // guess why an order has no card and no online trail.
+    //
+    // Hoisted out of the call so the locker branch further down can append to
+    // it without re-reading the row — appending to a value it never read is
+    // how a note that staff need silently loses the part before it.
+    const orderNotes = [
+      staff ? `Booked by staff (${staff.email ?? "admin"})` : null,
+      notes?.trim(),
+      estimateNote?.trim(),
+    ].filter(Boolean).join(" — ") || undefined;
+
     const bookingService = new BookingService(db);
     const result = await bookingService.createBooking({
       userId: ownerUserId,
@@ -200,17 +227,7 @@ export async function POST(req: NextRequest) {
       service,
       date,
       timeSlot,
-      // Appended rather than stored separately: notes already surface in the
-      // admin drawer, the CSV export and the order's own status history, so
-      // the estimate lands everywhere staff already look. Combined length is
-      // bounded by the two caps checked above.
-      // Staff-created orders are labelled as such, so months later nobody
-      // has to guess why an order has no card and no online trail.
-      notes: [
-        staff ? `Booked by staff (${staff.email ?? "admin"})` : null,
-        notes?.trim(),
-        estimateNote?.trim(),
-      ].filter(Boolean).join(" — ") || undefined,
+      notes: orderNotes,
       stripeCustomerId,
       stripePaymentMethodId,
       cardBrand,
@@ -242,7 +259,67 @@ export async function POST(req: NextRequest) {
       notifyOwnerOfNewOrder(notificationPayload),
     ]);
 
-    return NextResponse.json(result, { status: 201 });
+    // ── Locker bookings: allocate a door and issue the resident's code ─────
+    //
+    // Runs only when lockerSlug is set, so an ordinary doorstep booking takes
+    // exactly the path it took before this block existed.
+    //
+    // This is the one call in the system that spends a Codelocks credit, and
+    // it is here rather than on a timer because the API licence requires every
+    // request to be "on-demand, human originated" — a person pressing Confirm
+    // is what makes this permitted. See lib/codelocks.ts.
+    //
+    // A failure here never fails the booking. The order is real, the address
+    // recorded is the building and suite, and a driver can reach her door; all
+    // that is lost is the locker, so she is told that and staff follow up. An
+    // order thrown away because a lock supplier had a bad minute would be a
+    // far worse outcome than a doorstep collection nobody asked for.
+    let locker: {
+      compartment: string; kind: CompartmentKind; code: string;
+      validUntil: string; building: string; stub: boolean;
+    } | null = null;
+    let lockerError: string | null = null;
+
+    if (lockerSlug) {
+      const lockerService = new LockerService(db);
+      try {
+        const site = await lockerService.findSite(lockerSlug);
+        if (!site) {
+          lockerError = "We couldn't find that locker bank, so we've booked a doorstep pickup instead.";
+        } else {
+          const issued = await lockerService.issueDropoffCode({
+            site,
+            orderId: result.orderId,
+            preferKind: (size === "small" ? "bag" : "hanging") as CompartmentKind,
+          });
+          locker = {
+            compartment: issued.compartmentLabel,
+            kind: issued.compartmentKind,
+            code: issued.code,
+            validUntil: issued.validUntil.toISOString(),
+            building: site.building,
+            stub: issued.stub,
+          };
+          await db.from("orders")
+            .update({ locker_site_id: site.id })
+            .eq("id", result.orderId);
+        }
+      } catch (err: any) {
+        lockerError = err instanceof LockerFullError
+          ? "Every locker in your building is in use right now, so we've booked a doorstep pickup instead — we'll call to agree a time."
+          : "We couldn't issue your locker code just now. Your booking is confirmed and we'll contact you shortly with your door and code.";
+        // Staff need to see this on the order itself, not only in a log: this
+        // is an order whose customer is expecting a locker and has not got one.
+        try {
+          await db.from("orders").update({
+            notes: [orderNotes, `LOCKER NOT ISSUED: ${err?.message ?? "unknown error"}`]
+              .filter(Boolean).join(" — ").slice(0, 2000),
+          }).eq("id", result.orderId);
+        } catch { /* the message to the customer matters more than the note */ }
+      }
+    }
+
+    return NextResponse.json({ ...result, locker, lockerError }, { status: 201 });
   } catch (err: any) {
     return NextResponse.json({ error: err.message ?? "Failed to create booking" }, { status: 500 });
   }

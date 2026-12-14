@@ -8,6 +8,7 @@ import { BUSINESS_JSON_LD } from "@/lib/schema";
 import TrustBadge from "@/components/TrustBadge";
 import ReviewsSection from "@/components/ReviewsSection";
 import HomeFaq, { homeFaqJsonLd } from "@/components/HomeFaq";
+import LockerEntry from "@/components/LockerEntry";
 
 const ease = [0.25, 0.4, 0.25, 1] as const;
 
@@ -392,6 +393,12 @@ export default function Home() {
           </div>
         </div>
       </div>
+
+      {/* ══ LOCKERS — brings its own <section>, and renders NOTHING until a
+          building is live, so the homepage is byte-identical today. Do not
+          wrap it in a padded section: an empty wrapper would leave a band of
+          dead space on a page where nothing is live yet. ══ */}
+      <LockerEntry />
 
       {/* ══ OFFER BANNER — the 5-for-$50 creative shown whole. Its copy is baked
           into the image, so it's only ever shown uncropped like this, never as

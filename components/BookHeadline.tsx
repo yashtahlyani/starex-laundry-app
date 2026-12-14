@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { MINIMUM_ORDER } from "@/lib/pricing";
-import { findLockerSite, type LockerSite } from "@/lib/lockers";
 
 /**
  * The line under the /book heading.
@@ -29,16 +28,29 @@ import { findLockerSite, type LockerSite } from "@/lib/lockers";
  * A little pop-in, in exchange for text that cannot be wrong.
  */
 export default function BookHeadline() {
-  const [site, setSite] = useState<LockerSite | null>(null);
+  const [site, setSite] = useState<{ building: string } | null>(null);
 
   useEffect(() => {
+    let live = true;
+    let slug: string | null = null;
     try {
-      const slug = new URLSearchParams(window.location.search).get("locker");
-      setSite(findLockerSite(slug));
+      slug = new URLSearchParams(window.location.search).get("locker");
     } catch {
       // A malformed query string is not a reason to show nothing.
-      setSite(null);
+      return;
     }
+    if (!slug) return;
+
+    // Resolved against the database rather than a constant, because which
+    // buildings have a bank now changes without a deploy. An unknown slug
+    // simply leaves the ordinary sentence in place, which is the safe
+    // direction to fail: it states a minimum that does apply.
+    fetch(`/api/lockers/${encodeURIComponent(slug.trim().toLowerCase())}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => { if (live && data?.building) setSite({ building: data.building }); })
+      .catch(() => { /* ordinary sentence stands */ });
+
+    return () => { live = false; };
   }, []);
 
   const style = {

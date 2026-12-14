@@ -3,13 +3,13 @@
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, ArrowLeft, CheckCircle, Calendar, Clock, Shirt, Sparkles, Zap, Package, Home, Car, Wind } from "lucide-react";
+import { ArrowRight, ArrowLeft, CheckCircle, Calendar, Clock, Shirt, Sparkles, Zap, Package, Home, Car, Wind, Lock } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
 import {
   CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS,
 } from "@/lib/pricing";
 import { getSource } from "@/lib/attribution";
-import { findLockerSite, lockerNote, lockerAddress } from "@/lib/lockers";
+import { lockerNote, lockerAddress, type LockerSite } from "@/lib/lockers";
 import StripeCardStep, { type SavedCard } from "@/components/StripeCardStep";
 
 // Whether the booking form starts on "pay later" or "save a card now".
@@ -118,11 +118,45 @@ function BookPageInner() {
   const comboParam = searchParams.get("combo") === "1";
   /**
    * Set when the resident arrived from the QR code on a locker bank, e.g.
-   * /book?locker=peel-court. An unrecognised or inactive slug gives null and
-   * the booking behaves exactly like any other, minimum included -- nothing
-   * can waive the floor except a building actually listed in lib/lockers.ts.
+   * /book?locker=peel-court.
+   *
+   * The site is now resolved from the database rather than a hardcoded array,
+   * because the bank's live door availability is the thing a resident actually
+   * needs and a constant cannot know it. Two pieces of state, deliberately:
+   *
+   *   isLockerBooking — the slug is present and has not been rejected. Drives
+   *     the no-minimum pricing immediately, on first paint, so nobody watches
+   *     a $40 floor appear and then vanish. Optimistic on purpose: the server
+   *     re-resolves the slug against the database before it waives anything,
+   *     so the worst a forged slug achieves is a wrong number on one screen.
+   *
+   *   lockerSite — the building's name and street address, which only arrive
+   *     with the fetch. Used for display and for composing the pickup address,
+   *     never for pricing.
    */
-  const lockerSite = findLockerSite(searchParams.get("locker"));
+  const lockerSlug = (searchParams.get("locker") ?? "").trim().toLowerCase() || null;
+  const [lockerSite, setLockerSite] = useState<LockerSite | null>(null);
+  const [lockerRejected, setLockerRejected] = useState(false);
+  const isLockerBooking = !!lockerSlug && !lockerRejected;
+
+  useEffect(() => {
+    if (!lockerSlug) return;
+    let live = true;
+    fetch(`/api/lockers/${encodeURIComponent(lockerSlug)}`)
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error("unknown locker"))))
+      .then(site => {
+        if (!live) return;
+        setLockerSite({
+          slug: site.slug,
+          building: site.building,
+          address: site.address,
+          compartments: site.total ?? 0,
+          active: true,
+        });
+      })
+      .catch(() => { if (live) setLockerRejected(true); });
+    return () => { live = false; };
+  }, [lockerSlug]);
 
   // Arriving from a specific service's "Book this service" CTA — skip the
   // service-selection step entirely since it's already chosen, straight to Schedule.
@@ -156,7 +190,7 @@ function BookPageInner() {
   const stepIndex = Math.min(step, stepIds.length - 1);
   const current = stepIds[stepIndex];
 
-  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo, waiveMinimum: !!lockerSite });
+  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo, waiveMinimum: isLockerBooking });
   // The same basket priced without the combo, so the flow can admit when the
   // combo it is pushing would actually cost more (small baskets: the flat $50
   // sits above the $40 minimum).
@@ -202,6 +236,11 @@ function BookPageInner() {
   }, [form.date, form.service]);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  /** The door and code issued at Confirm, shown on the success screen. */
+  const [issuedLocker, setIssuedLocker] = useState<{
+    compartment: string; code: string; validUntil: string; building: string; stub: boolean;
+  } | null>(null);
+  const [lockerIssueError, setLockerIssueError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
@@ -247,7 +286,7 @@ function BookPageInner() {
     // gives a suite number instead of a street address -- "1204" is four
     // characters and must not be rejected for being short. The full address
     // is composed from the building on submit.
-    if (lockerSite) {
+    if (isLockerBooking) {
       if (!form.address.trim()) e.address = "Enter your suite or unit number";
     } else if (form.address.trim().length < 8) {
       e.address = "Enter your full pickup address";
@@ -271,6 +310,13 @@ function BookPageInner() {
   const selectedService = services.find(s => s.id === form.service);
 
   const handleSubmit = async () => {
+    // The pickup address for a locker booking is composed from the building,
+    // and the resident has only typed a suite number. Submitting before the
+    // building has loaded would record "1204" as the address a van drives to.
+    if (isLockerBooking && !lockerSite) {
+      setSubmitError("Still loading your building — try again in a moment.");
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -290,6 +336,9 @@ function BookPageInner() {
       // truncated or skim-read must not lose it. See lib/lockers.ts.
       const combinedNotes = [
         lockerSite ? lockerNote(lockerSite, form.address) : "",
+        // Belt and braces: if the building never resolved we still say so, so
+        // staff are not left guessing why a suite number is the address.
+        isLockerBooking && !lockerSite ? `[LOCKER] slug ${lockerSlug} — building not resolved at booking time.` : "",
         sizeNote,
         isCombo ? comboNote : "",
         form.notes.trim(),
@@ -313,6 +362,12 @@ function BookPageInner() {
           address: lockerSite ? lockerAddress(lockerSite, form.address) : form.address,
           date: form.date,
           timeSlot: form.time,
+          // Re-resolved and re-authorised on the server. Sending the slug
+          // rather than a flag is what keeps the client from being able to
+          // waive the minimum or claim a door it was not given.
+          lockerSlug: isLockerBooking ? lockerSlug : undefined,
+          // Prefers a tall hanging bay for a big order over a cubby.
+          size: form.size || undefined,
           notes: combinedNotes || undefined,
           estimateNote: estimateNote ?? undefined,
           stripeCustomerId: savedCard?.stripeCustomerId,
@@ -326,6 +381,8 @@ function BookPageInner() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Booking failed");
       setOrderId(data.orderCode);
+      setIssuedLocker(data.locker ?? null);
+      setLockerIssueError(data.lockerError ?? null);
       setDirection(1);
       setDone(true);
     } catch (e) {
@@ -363,7 +420,9 @@ function BookPageInner() {
             style={{ width: 80, height: 80, background: "#F2F2F2", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 24px" }}>
             <CheckCircle size={40} color="#B30F14" />
           </motion.div>
-          <h2 style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "2.25rem", color: "#161616", marginBottom: 12, letterSpacing: "-0.025em" }}>Pickup confirmed!</h2>
+          <h2 style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "2.25rem", color: "#161616", marginBottom: 12, letterSpacing: "-0.025em" }}>
+            {issuedLocker ? "Your locker is ready" : "Pickup confirmed!"}
+          </h2>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "#F2F2F2", borderRadius: 999, padding: "7px 16px", marginBottom: 16 }}>
             <span style={{ color: "#B30F14", fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9rem" }}>Order {orderId}</span>
           </div>
@@ -373,13 +432,138 @@ function BookPageInner() {
               <span style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.82rem" }}>{DRY_CLEAN_COMBO.tagline} combo confirmed</span>
             </div>
           )}
+          {/* ══ THE LOCKER CARD ════════════════════════════════════════════
+              She is standing in front of the bank with a bag in her hand. Two
+              things matter and nothing else on this screen competes with them:
+              which door, and which digits.
+
+              The instruction wording is the counterintuitive part and it has
+              to be exact. In NetCode Public mode the door is ALREADY OPEN and
+              the code LOCKS it. Copy that says "enter your code to open the
+              locker" would be the most expensive sentence on the site: she
+              would stand there typing at a door that was never locked. ══ */}
+          {issuedLocker && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.25, duration: 0.4, ease }}
+              style={{
+                maxWidth: 420, margin: "8px auto 28px", padding: "28px 24px",
+                border: "2px solid #B30F14", borderRadius: 18, background: "#FFFFFF",
+                textAlign: "center",
+              }}
+            >
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem",
+                color: "#8C8C8C", margin: "0 0 4px",
+              }}>
+                {issuedLocker.building}
+              </p>
+
+              <p style={{
+                fontFamily: "Poppins, sans-serif", fontWeight: 700,
+                fontSize: "2.75rem", lineHeight: 1.05, color: "#161616",
+                margin: "0 0 2px", letterSpacing: "-0.02em",
+              }}>
+                {issuedLocker.compartment}
+              </p>
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem",
+                color: "#8C8C8C", margin: "0 0 20px",
+              }}>
+                your door
+              </p>
+
+              {/* Spaced because she is reading digits off a screen and typing
+                  them into a keypad, one at a time, probably one-handed. */}
+              <p style={{
+                fontFamily: "Poppins, sans-serif", fontWeight: 700,
+                fontSize: "clamp(1.75rem, 7vw, 2.25rem)", color: "#B30F14",
+                margin: "0 0 6px", letterSpacing: "0.18em",
+              }}>
+                {issuedLocker.code.split("").join(" ")}
+              </p>
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem",
+                color: "#8C8C8C", margin: "0 0 20px",
+              }}>
+                your code
+              </p>
+
+              <div style={{
+                background: "#F7F7F7", borderRadius: 12, padding: "16px 18px",
+                textAlign: "left",
+              }}>
+                <p style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.8125rem",
+                  color: "#161616", margin: "0 0 8px", display: "flex", alignItems: "center", gap: 7,
+                }}>
+                  <Lock size={14} color="#B30F14" aria-hidden />
+                  The door is already open
+                </p>
+                <p style={{
+                  fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
+                  lineHeight: 1.65, color: "#6B6B6B", margin: 0,
+                }}>
+                  Put your bag in {issuedLocker.compartment}, close the door, then type
+                  your code to lock it. The same code opens it again when your
+                  laundry comes back clean &mdash; keep it.
+                </p>
+              </div>
+
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem",
+                color: "#8C8C8C", margin: "14px 0 0",
+              }}>
+                Works until{" "}
+                {new Date(issuedLocker.validUntil).toLocaleString("en-CA", {
+                  timeZone: "America/Toronto", weekday: "short",
+                  hour: "numeric", minute: "2-digit",
+                })}
+                . We&apos;ve sent it to you as well.
+              </p>
+
+              {/* Impossible in production — a stub code only exists when no
+                  Codelocks key is configured. It says so loudly rather than
+                  looking like a real code that happens not to work. */}
+              {issuedLocker.stub && (
+                <p style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.75rem",
+                  color: "#B30F14", background: "#FFF1F1", borderRadius: 8,
+                  padding: "8px 10px", margin: "14px 0 0",
+                }}>
+                  TEST CODE &mdash; no Codelocks key configured. This opens nothing.
+                </p>
+              )}
+            </motion.div>
+          )}
+
+          {/* A locker booking that could not get a locker. Says what happened
+              and what happens next, instead of silently being a normal order. */}
+          {lockerIssueError && (
+            <div style={{
+              maxWidth: 420, margin: "8px auto 24px", padding: "16px 18px",
+              border: "1px solid #F3D5D1", background: "#FFF8F7", borderRadius: 14,
+            }}>
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
+                lineHeight: 1.65, color: "#8A4B42", margin: 0,
+              }}>
+                {lockerIssueError}
+              </p>
+            </div>
+          )}
+
           <p style={{ color: "#6B6B6B", fontSize: "1.0625rem", maxWidth: "44ch", margin: "0 auto 12px", fontFamily: "Kodchasan, sans-serif" }}>
-            We&apos;ll send a confirmation to <strong style={{ color: "#161616" }}>{form.email}</strong>. See you on {form.date}!
+            We&apos;ll send a confirmation to <strong style={{ color: "#161616" }}>{form.email}</strong>.
+            {issuedLocker ? " Drop your bag in whenever it suits you." : ` See you on ${form.date}!`}
           </p>
           <p style={{ color: "#8C8C8C", fontSize: "0.875rem", marginBottom: 36, fontFamily: "Kodchasan, sans-serif" }}>
             {isCombo
               ? `Bring your ${DRY_CLEAN_COMBO.pieceCount} pieces — flat $${DRY_CLEAN_COMBO.priceCad}, confirmed at pickup.`
-              : "Final price is confirmed after we weigh your laundry at pickup."}
+              : issuedLocker
+                ? "No minimum order. Final price is confirmed once we weigh your laundry."
+                : "Final price is confirmed after we weigh your laundry at pickup."}
           </p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
             <a href={`/order?code=${orderId}`} className="btn-primary" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -506,7 +690,7 @@ function BookPageInner() {
                 </p>
 
                 {isPerLbService(form.service) ? (
-                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} waiveMinimum={!!lockerSite} />
+                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} waiveMinimum={isLockerBooking} />
                 ) : (
                   <ItemPicker serviceId={form.service} selection={selection} onChange={setSelection} />
                 )}
@@ -545,7 +729,7 @@ function BookPageInner() {
                 )}
 
                 {!isCombo && form.service === "dry-clean" && !estimate.isEmpty && (() => {
-                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true, waiveMinimum: !!lockerSite });
+                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true, waiveMinimum: isLockerBooking });
                   const saving = estimate.total - withCombo.total;
                   if (saving <= 0.01) return null;
                   return (
