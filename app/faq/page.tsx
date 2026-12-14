@@ -1,66 +1,12 @@
 "use client";
 
-import { PICKUP_WINDOWS } from "@/lib/pricing";
-
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, Search, ArrowRight } from "lucide-react";
-import { FAQS, faqJsonLd } from "@/lib/faq";
+import { VISIBLE_FAQ_CATEGORIES as categories, faqJsonLd } from "@/lib/faq";
 
 const ease = [0.25, 0.4, 0.25, 1] as const;
 
-const baseCategories = [
-  {
-    name: "Getting Started",
-    faqs: [
-      { q: "How does Starex work?", a: "Schedule a pickup online, leave your laundry bag at your door, and we'll return it clean, fresh, and folded — within 24–48 hours." },
-      { q: "What areas do you serve?", a: "We currently serve Brampton and Mississauga, Ontario. Not sure if you're in our zone? Call or text us at 437-607-7251." },
-      { q: "Do I need to be home for pickup?", a: "No! Just leave your bag at your door. Our driver will pick it up safely." },
-      { q: "How do I schedule a pickup?", a: "Book online in under 2 minutes. Choose a time window, add your address, and we'll handle the rest." },
-      { q: "What if I need same-day service?", a: "Yes. Same Day Dry Cleaning returns your garments the same day, charged at 50% extra on the normal dry cleaning price for those items. It depends on the day’s capacity, so please confirm slot availability before booking. For same-day wash & fold, call us and we will tell you if we can fit it in." },
-    ],
-  },
-  {
-    name: "Pricing & Plans",
-    faqs: [
-      { q: "How much does Starex cost?", a: "Wash & Fold is $2/lb. Dry cleaning, ironing, and household items are priced per item — see our full price list on the Pricing page. All prices shown +HST. No hidden fees — ever." },
-      { q: "Is there a minimum order?", a: "Yes — $40 minimum order value for Wash & Fold, Same Day Dry Cleaning, Dry Cleaning, Ironing, and Household Items. Car & Sofa Detailing has a $199 minimum." },
-      { q: "I don't know my laundry's weight — how much should I bring?", a: "No scale needed. As a rough guide, a standard 13-gallon trash bag (about 24×32\"), filled and tied at the top, holds roughly a typical Wash & Fold load — you can bring up to 2 bags per order. Prefer to estimate by weight instead? Step on a bathroom scale by yourself, then again while holding the bag, and subtract the difference. Either way, we weigh everything ourselves at pickup and bill the actual weight — so there's no need to get it exact." },
-      { q: "Do you offer subscription plans?", a: "Yes! The Starex Monthly Plan is $100/month: 2+1 pickups per month (up to 50 lbs), free fabric softener, hot wash & bleach, and exclusive discounts for commercial clients." },
-      { q: "Are there any hidden fees?", a: "Never. Your price is confirmed before we touch your laundry. What you see is what you pay." },
-      { q: "How does car & sofa detailing pricing work?", a: "Car detailing (interior only) starts from $200 per vehicle, sofa/couch deep cleaning is $50 per seat, and dining chairs are $25 per seat. Final pricing is confirmed upon inspection." },
-    ],
-  },
-  {
-    name: "Laundry Care",
-    faqs: [
-      { q: "Do you use eco-friendly detergents?", a: "Yes, all our detergents are biodegradable, hypoallergenic, and Canadian-certified. We also offer fragrance-free on request." },
-      { q: "What if I have special washing instructions?", a: "Add notes during checkout. Our staff read every instruction and follow them to the letter." },
-      { q: "Can I request a specific detergent or fabric softener?", a: "Yes, you can add a custom detergent request in your order notes. We'll do our best to accommodate." },
-      { q: "Do you separate lights and darks?", a: "Always. Every load is sorted by colour and fabric type before washing." },
-      { q: "What happens if my item is damaged?", a: "We carry full coverage insurance. If we damage anything, we'll replace or reimburse it at full value — no questions asked." },
-    ],
-  },
-  {
-    name: "Pickup & Delivery",
-    faqs: [
-      { q: "What are your pickup windows?", a: `We offer ${PICKUP_WINDOWS.map(w => w.label).join(", ")}, 7 days a week. Car & Sofa Detailing uses half-day appointment windows instead.` },
-      { q: "How do I track my order?", a: "You'll receive real-time SMS and email updates at every stage — pickup, processing, and delivery." },
-      { q: "What if I miss my delivery?", a: "We'll reattempt delivery the next available time slot at no extra charge." },
-      { q: "Can I change my delivery address?", a: "Yes, contact us at least 2 hours before your scheduled delivery and we'll update your address." },
-      { q: "Is there a delivery fee?", a: "Pickup and delivery are free on every order that meets our $40 minimum order value ($199 for Car & Sofa Detailing)." },
-    ],
-  },
-  {
-    name: "Safety & Trust",
-    faqs: [
-      { q: "How do I know my clothes are safe?", a: "Every bag is tagged and tracked with a unique barcode from pickup to delivery. Your items never mix with another customer's." },
-      { q: "Are your drivers background-checked?", a: "Yes, every driver goes through a thorough background check and is fully insured before their first pickup." },
-      { q: "What is your privacy policy?", a: "We never share your personal data with third parties. Your address and order history are strictly confidential." },
-      { q: "How do I cancel my subscription?", a: "Cancel anytime from your dashboard — no penalties, no questions. We'll process any outstanding orders first." },
-    ],
-  },
-];
 
 function AccordionItem({ q, a }: { q: string; a: string }) {
   const [open, setOpen] = useState(false);
@@ -91,31 +37,6 @@ function AccordionItem({ q, a }: { q: string; a: string }) {
     </div>
   );
 }
-
-/**
- * The owner's fourteen questions lead the page (2026-11-21): six of them are
- * on the homepage, and someone arriving here from that block should find the
- * same wording first, not hunt for it among the older categories.
- *
- * They come from lib/faq.ts, the same list the homepage renders, so the two
- * pages cannot drift into answering a question differently.
- *
- * Two of the older entries ask the same thing in different words - "Is there
- * a minimum order?" and "Do I need to be home for pickup?" - and are dropped
- * here rather than deleted from their categories, so nothing shows twice and
- * no answer is lost if the owner's list changes.
- */
-const sameQuestion = (a: string, b: string) =>
-  a.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim() ===
-  b.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
-
-const categories = [
-  { name: "Common Questions", faqs: FAQS.map(({ q, a }) => ({ q, a })) },
-  ...baseCategories.map(c => ({
-    ...c,
-    faqs: c.faqs.filter(f => !FAQS.some(o => sameQuestion(o.q, f.q))),
-  })),
-].filter(c => c.faqs.length > 0);
 
 export default function FAQ() {
   const [search, setSearch] = useState("");

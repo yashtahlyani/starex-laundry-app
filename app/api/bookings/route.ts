@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { BookingService } from "@/lib/services/booking.service";
 import { PLANS } from "@/lib/pricing";
 import { enqueueBookingConfirmation } from "@/lib/queue/notification.queue";
-import { notifyOwnerOfNewOrder, sendLockerCode } from "@/lib/notifications";
+import { notifyOwnerOfNewOrder, sendLockerCode, notifyOwnerOfLowLockerCredit } from "@/lib/notifications";
 import { describeSource } from "@/lib/attribution";
 import { checkRateLimit, clientIp } from "@/lib/redis/rateLimit";
 import { getAdminUser } from "@/lib/adminAuth";
@@ -13,7 +13,8 @@ import {
   isCustomerBlocked, getClosedWindows, isWindowClosed,
   BLOCKED_CUSTOMER_MESSAGE, CLOSED_WINDOW_MESSAGE,
 } from "@/lib/availability";
-import { LockerService, LockerFullError } from "@/lib/services/locker.service";
+import { LockerService, LockerFullError, LOW_CREDIT_THRESHOLD } from "@/lib/services/locker.service";
+import { getBalance } from "@/lib/codelocks";
 import type { CompartmentKind } from "@/lib/repositories/locker.repository";
 
 export const dynamic = "force-dynamic";
@@ -322,6 +323,17 @@ export async function POST(req: NextRequest) {
             purpose: "dropoff",
             stub: issued.stub,
           }).catch(() => { /* she still has the code on screen */ });
+
+          // A credit was just spent. The owner may never open the run board,
+          // so this is the one path guaranteed to notice the balance falling.
+          // Free (utility plane) and started by a person booking, so it is
+          // within the API licence where a scheduled check would not be.
+          try {
+            const balance = await getBalance();
+            if (await lockerService.shouldWarnLowCredit(balance)) {
+              await notifyOwnerOfLowLockerCredit({ balance: balance!, threshold: LOW_CREDIT_THRESHOLD });
+            }
+          } catch { /* her booking is done; a warning is not worth failing it */ }
         }
       } catch (err: any) {
         lockerError = err instanceof LockerFullError

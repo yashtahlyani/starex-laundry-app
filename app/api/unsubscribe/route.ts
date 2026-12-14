@@ -49,8 +49,26 @@ ${body}
   );
 }
 
+/**
+ * Which campaign the person was unsubscribing from.
+ *
+ * Carried in the link as `c`, unsigned, because a forged value can only
+ * mislabel a row - the opt-out itself is taken from the signed `t` token and
+ * is honoured either way. Validated to a short slug so nothing arbitrary
+ * reaches the database, and defaulted to something neutral.
+ *
+ * Until 15 Dec 2026 this was the literal string "black-friday-2026", which
+ * meant every future unsubscribe, from any campaign, would have been filed
+ * under a Black Friday promotion that had long since ended.
+ */
+function campaignFrom(url: URL): string {
+  const c = url.searchParams.get("c") ?? "";
+  return /^[a-z0-9][a-z0-9-]{0,39}$/.test(c) ? c : "marketing-email";
+}
+
 async function handle(req: NextRequest) {
-  const token = new URL(req.url).searchParams.get("t") ?? "";
+  const url = new URL(req.url);
+  const token = url.searchParams.get("t") ?? "";
   const email = verifyUnsubscribeToken(token);
 
   if (!email) {
@@ -62,7 +80,7 @@ async function handle(req: NextRequest) {
     );
   }
 
-  const done = await recordOptOut(email, "black-friday-2026");
+  const done = await recordOptOut(email, campaignFrom(url));
 
   if (!done) {
     return page(

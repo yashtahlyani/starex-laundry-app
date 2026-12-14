@@ -867,21 +867,53 @@ her pulling at a stranger's laundry.
   door is busy.
 - **The homepage entry hides itself** until a building is active.
 
+### Built on 15 Dec, after the first cut
+
+**The nightly reconciliation of §6.3.** `GET /api/cron/locker-reconcile`,
+scheduled daily at 09:00 UTC in `vercel.json` (04:00 Toronto in winter, 05:00
+in summer — before the first pickup round either way). It reports three
+things: doors busy for more than 24 hours, doors marked busy with no order
+attached, and customers whose code has expired while their door still waits
+on them. Findings go to `ADMIN_NOTIFICATION_EMAIL`; a clean night sends
+nothing, because a nightly "all fine" email trains the owner to delete it
+unread and then the one that matters goes with it.
+
+Two deliberate constraints on it:
+
+- **It never calls Codelocks.** The licence forbids automated or scheduled
+  requests (§6.2) and this runs on a timer, so neither the locks nor the
+  credit balance are read from it.
+- **It never frees a door.** Opening one that a customer has in fact filled
+  would hand her clothes to a stranger, which is far worse than a door idle
+  for a day. It reports; a person decides.
+
+It also refuses to run without `CRON_SECRET` rather than serving open, since
+the response names which doors hold someone's laundry.
+
+**The low-credit alarm.** Raised from the two paths a person starts — a
+booking that spends a credit, and the driver opening the run board — rather
+than from a timer, for the licence reason above. Below 20 credits the owner
+gets an email saying how many orders are left (balance ÷ 2) and that at zero
+no code can be issued in any building. Deduplicated to once per 12 hours
+through a `low_credit_warning` row in `locker_events`, so a busy morning does
+not send six identical warnings. It goes by email, not WhatsApp: the Twilio
+templates are customer templates and an owner alert would need its own
+submission and approval, which is a week of lead time for something email
+already does today.
+
 ### Still to build
 
-- The nightly reconciliation of §6.3 — flag any door untouched for 24h.
-- A low-credit alarm to WhatsApp. The board warns below 20 credits, but only
-  when somebody opens it.
 - `/lockers` is not in the site navigation yet. Deliberate: it says "the first
   banks are going in now" until a building is live.
 
 ### To go live
 
-Set `CODELOCKS_API_KEY` and `LOCKER_CODE_SECRET`. Insert the building and its
-doors. At install, record each lock's `dev_access_right_uuid`, `time_code` and
-`random_id` — the board refuses to show a door as installed without them. Flip
-`active`. Submit the two WhatsApp templates **today**: approval is the longest
-lead time in the plan and costs nothing to start.
+Set `CODELOCKS_API_KEY`, `LOCKER_CODE_SECRET` and `CRON_SECRET` (all three are
+documented in `.env.example`). Insert the building and its doors. At install,
+record each lock's `dev_access_right_uuid`, `time_code` and `random_id` — the
+board refuses to show a door as installed without them. Flip `active`. Submit
+the two WhatsApp templates **today**: approval is the longest lead time in the
+plan and costs nothing to start.
 
 ---
 

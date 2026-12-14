@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, ArrowLeft, CheckCircle, Calendar, Clock, Shirt, Sparkles, Zap, Package, Home, Car, Wind, Lock } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
 import {
-  CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS,
+  CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS, EXPRESS_NOTE, PHONE, PHONE_HREF,
 } from "@/lib/pricing";
 import { getSource } from "@/lib/attribution";
 import { lockerNote, lockerAddress, type LockerSite } from "@/lib/lockers";
@@ -671,6 +671,23 @@ function BookPageInner() {
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Three bookings were cancelled and rebooked on 9 Dec by one
+                    customer inside 79 minutes, all for the same window. The
+                    form takes one service, so a mixed bag looked impossible
+                    and she kept starting over. Both things she needed to know
+                    were true all along — they were just never written down. */}
+                <div style={{ marginTop: 20, background: "#FAFAFA", border: "1px solid rgba(20,20,20,0.07)", borderRadius: 14, padding: "16px 18px" }}>
+                  <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem", color: "#6B6B6B", lineHeight: 1.6, margin: 0 }}>
+                    <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 600, color: "#161616" }}>Got a mix of things?</strong>{" "}
+                    Pick whichever there is most of. The driver sorts the bag at pickup and we bill what is actually in it — you are not locked into this choice.
+                  </p>
+                  <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem", color: "#6B6B6B", lineHeight: 1.6, margin: "10px 0 0" }}>
+                    <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 600, color: "#161616" }}>Same Day</strong>{" "}
+                    covers dry cleaning only, at 50% on top. {EXPRESS_NOTE} Same-day wash &amp; fold is arranged by phone instead — call{" "}
+                    <a href={PHONE_HREF} style={{ color: "#ED1D24", fontWeight: 600, textDecoration: "none" }}>{PHONE}</a>.
+                  </p>
                 </div>
               </motion.div>
             )}

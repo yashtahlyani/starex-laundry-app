@@ -24,6 +24,9 @@
 //   node scripts/send-campaign.mjs --apply    # actually send
 //   node scripts/send-campaign.mjs --only me@example.com --apply   # one test send
 //
+// --apply refuses to run if the copy is older than CAMPAIGN.staleAfterDays.
+// Pass --stale as well to send it anyway.
+//
 // Sends one at a time with a pause. A sudden burst from a domain that has
 // only ever sent receipts is what gets a sender put in spam folders, which
 // would cost far more than this campaign is worth.
@@ -170,9 +173,45 @@ const token = (email) => {
   const mac = createHmac("sha256", key).update(e).digest("base64url").slice(0, 24);
   return `${Buffer.from(e).toString("base64url")}.${mac}`;
 };
-const unsubUrl = (email) => `${SITE}/api/unsubscribe?t=${encodeURIComponent(token(email))}`;
+const unsubUrl = (email) =>
+  `${SITE}/api/unsubscribe?t=${encodeURIComponent(token(email))}&c=${encodeURIComponent(CAMPAIGN.id)}`;
+
+// ── Which campaign this is ──────────────────────────────────────────────────
+//
+// The copy below sells Black Friday, which ended on 29 November 2026. A script
+// that still holds last month's offer is one careless --apply away from
+// mailing every past customer a dead promotion, so the date is declared here
+// and checked before anything sends.
+//
+// To run a new campaign: change id, subject, writtenOn and the copy, together.
+// The id is what an unsubscribe gets filed under, so it has to move with the
+// wording rather than being left behind.
+const CAMPAIGN = {
+  id: "black-friday-2026",
+  writtenOn: "2026-11-23",
+  // How long after writtenOn the copy may still be sent. A seasonal offer is
+  // stale the moment the season ends; two weeks is already generous.
+  staleAfterDays: 14,
+};
 
 const SUBJECT = "Black Friday at Starex - 50% off dry cleaning this week";
+// Stale copy is the failure mode this script is most likely to have: the
+// send works perfectly and mails everyone an offer that expired. --stale
+// exists so a deliberate resend is still possible, but it has to be typed.
+if (APPLY && !process.argv.includes("--stale")) {
+  const ageDays = Math.floor(
+    (Date.now() - Date.parse(`${CAMPAIGN.writtenOn}T00:00:00Z`)) / 86_400_000
+  );
+  if (!Number.isFinite(ageDays)) fail(`CAMPAIGN.writtenOn is not a date: ${CAMPAIGN.writtenOn}`);
+  if (ageDays > CAMPAIGN.staleAfterDays) {
+    fail(
+      `this campaign's copy was written ${ageDays} days ago (${CAMPAIGN.writtenOn}) ` +
+      `and goes stale after ${CAMPAIGN.staleAfterDays}.\n` +
+      `  Subject: ${SUBJECT}\n` +
+      `  Update CAMPAIGN and the copy, or pass --stale if you really mean to send this.`
+    );
+  }
+}
 
 function html({ name, email }) {
   const unsub = unsubUrl(email);

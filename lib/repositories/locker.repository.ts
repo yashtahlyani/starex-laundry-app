@@ -359,4 +359,92 @@ export class LockerRepository {
       /* audit only */
     }
   }
+
+  // ── Reconciliation ───────────────────────────────────────────────
+
+  /**
+   * Doors that have been sitting in a busy state longer than they should.
+   *
+   * This reads our own tables only — never Codelocks. The Codelocks API terms
+   * forbid automated or scheduled requests, and this runs on a timer, so the
+   * lock itself is deliberately not consulted. What we can see is our own
+   * record of the door, which is enough to tell someone to go and look.
+   *
+   * `updated_at` is written by claimCompartment and setCompartmentState, so
+   * it is the moment the door last changed hands, not the moment the row was
+   * created.
+   */
+  async staleCompartments(olderThanHours: number): Promise<Array<CompartmentRow & {
+    updated_at: string;
+    site: { slug: string; building: string; city: string } | null;
+  }>> {
+    const cutoff = new Date(Date.now() - olderThanHours * 3600_000).toISOString();
+    const { data, error } = await this.db
+      .from("locker_compartments")
+      .select(`${COMPARTMENT_COLS}, updated_at, site:locker_sites(slug, building, city)`)
+      .in("state", ["awaiting_dropoff", "holds_dirty", "awaiting_pickup"])
+      .lt("updated_at", cutoff)
+      .order("updated_at");
+    if (error) throw new Error(`staleCompartments: ${error.message}`);
+    // PostgREST returns an embedded one-to-one as an object, but older
+    // versions and some column aliases hand back a single-element array.
+    return (data ?? []).map((r: any) => ({
+      ...r,
+      site: Array.isArray(r.site) ? (r.site[0] ?? null) : (r.site ?? null),
+    }));
+  }
+
+  /**
+   * A door marked busy with nothing attached to it. Should be impossible —
+   * every state change that occupies a door also sets order_id — but a
+   * cascade from a deleted order sets order_id to null and leaves the state,
+   * which would silently retire the door forever.
+   */
+  async orphanedCompartments(): Promise<CompartmentRow[]> {
+    const { data, error } = await this.db
+      .from("locker_compartments")
+      .select(COMPARTMENT_COLS)
+      .in("state", ["awaiting_dropoff", "holds_dirty", "awaiting_pickup"])
+      .is("order_id", null);
+    if (error) throw new Error(`orphanedCompartments: ${error.message}`);
+    return (data ?? []) as CompartmentRow[];
+  }
+
+  /**
+   * Codes whose window has closed while the door is still waiting on the
+   * person they were sent to. The customer can no longer open it, so this is
+   * the set of people who need a fresh code or a phone call.
+   *
+   * Scoped to the orders handed in, rather than every code ever issued: the
+   * codes table only grows, and a code that expired on a door which has since
+   * been freed is just history, not a problem.
+   */
+  async expiredCodesForOrders(orderIds: string[]): Promise<Array<{
+    order_id: string;
+    purpose: "dropoff" | "pickup";
+    valid_until: string;
+    compartment_id: string;
+  }>> {
+    if (orderIds.length === 0) return [];
+    const nowIso = new Date().toISOString();
+    const { data, error } = await this.db
+      .from("locker_codes")
+      .select("order_id, purpose, valid_until, compartment_id")
+      .in("order_id", orderIds)
+      .lt("valid_until", nowIso)
+      .order("valid_until");
+    if (error) throw new Error(`expiredCodesForOrders: ${error.message}`);
+    return (data ?? []) as any;
+  }
+
+  /** How many times an event has been written since a cutoff — for alarm dedupe. */
+  async countEventsSince(event: string, sinceIso: string): Promise<number> {
+    const { count, error } = await this.db
+      .from("locker_events")
+      .select("id", { count: "exact", head: true })
+      .eq("event", event)
+      .gte("created_at", sinceIso);
+    if (error) throw new Error(`countEventsSince: ${error.message}`);
+    return count ?? 0;
+  }
 }

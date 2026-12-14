@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { getAdminUser } from "@/lib/adminAuth";
-import { LockerService } from "@/lib/services/locker.service";
+import { LockerService, LOW_CREDIT_THRESHOLD } from "@/lib/services/locker.service";
+import { notifyOwnerOfLowLockerCredit } from "@/lib/notifications";
 import { getBalance, isConfigured } from "@/lib/codelocks";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,16 @@ export async function GET(_req: NextRequest, { params }: { params: { slug: strin
     // can still work every door without knowing the balance.
     let credits: number | null = null;
     try { credits = await getBalance(); } catch { /* board matters more */ }
+
+    // The board warns the driver on screen, but he is not the person who tops
+    // up. Opening the board is a human-started request, so reading the balance
+    // and mailing the owner off the back of it is within the API licence in a
+    // way a nightly cron would not be. Deduplicated in the service.
+    try {
+      if (await lockers.shouldWarnLowCredit(credits)) {
+        await notifyOwnerOfLowLockerCredit({ balance: credits!, threshold: LOW_CREDIT_THRESHOLD });
+      }
+    } catch { /* never block the board on a warning */ }
 
     return NextResponse.json({
       site: {

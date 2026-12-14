@@ -74,6 +74,24 @@ import { encryptCode, decryptCode, codeLast2 } from "@/lib/lockerCrypto";
  */
 const WINDOW_HOURS = 72;
 
+/**
+ * How long a door may sit busy before the nightly check calls it out. A drop
+ * off and a collection normally happen on consecutive days, so 24h is already
+ * generous; past that something has gone wrong — she never came, the driver
+ * missed the door, or a state change failed halfway.
+ */
+const STALE_AFTER_HOURS = 24;
+
+/**
+ * Below this many credits the owner gets told. Each order spends two, so 20
+ * credits is ten more orders — a few days' warning, which is enough time to
+ * top up before a customer meets an empty balance at the door.
+ */
+export const LOW_CREDIT_THRESHOLD = 20;
+
+/** Don't send the same low-credit warning more than once in this many hours. */
+const LOW_CREDIT_QUIET_HOURS = 12;
+
 export type IssuedCode = {
   compartmentLabel: string;
   compartmentKind: CompartmentKind;
@@ -519,5 +537,85 @@ export class LockerService {
       // is at the shop. These are the ones awaiting a return drop.
       awaitingReturn: orders.filter(o => !o.locker_compartment_id),
     };
+  }
+
+  // ── Nightly reconciliation ────────────────────────────────
+
+  /**
+   * What a human should go and look at.
+   *
+   * Reads our own tables only. The Codelocks API terms forbid automated or
+   * scheduled requests and this is called from a cron, so the locks are not
+   * consulted and neither is the credit balance — the balance warning is
+   * raised from the booking path instead, where a person started the request.
+   *
+   * Returns the findings rather than acting on them. Freeing a door that a
+   * customer has in fact filled would be worse than leaving it stuck, so
+   * nothing here writes state; it tells someone, and they decide.
+   */
+  async reconcile(): Promise<{
+    stale: Array<{
+      compartment: string;
+      building: string;
+      city: string;
+      state: string;
+      hoursStuck: number;
+      orderId: string | null;
+    }>;
+    orphaned: Array<{ compartment: string; state: string }>;
+    expired: Array<{ orderId: string; purpose: string; expiredAt: string }>;
+    checkedAt: string;
+  }> {
+    const [staleRows, orphanRows] = await Promise.all([
+      this.repo.staleCompartments(STALE_AFTER_HOURS),
+      this.repo.orphanedCompartments(),
+    ]);
+
+    const now = Date.now();
+    const stale = staleRows.map(r => ({
+      compartment: r.label,
+      building: r.site?.building ?? "—",
+      city: r.site?.city ?? "—",
+      state: r.state,
+      hoursStuck: Math.floor((now - new Date(r.updated_at).getTime()) / 3600_000),
+      orderId: r.order_id,
+    }));
+
+    // Only the stuck doors are worth chasing codes for; a door that changed
+    // hands today is mid-cycle and its code expiring is normal.
+    const orderIds = staleRows.map(r => r.order_id).filter((x): x is string => !!x);
+    const expiredRows = await this.repo.expiredCodesForOrders(orderIds);
+
+    return {
+      stale,
+      orphaned: orphanRows.map(r => ({ compartment: r.label, state: r.state })),
+      expired: expiredRows.map(r => ({
+        orderId: r.order_id,
+        purpose: r.purpose,
+        expiredAt: r.valid_until,
+      })),
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Whether the owner should be told the credit balance is running down, and
+   * record that we told them.
+   *
+   * Called only from paths a person started. Returns false when the balance
+   * is healthy, unreadable, or we already warned recently — a warning on
+   * every booking would be noise, and noise gets muted.
+   */
+  async shouldWarnLowCredit(balance: number | null): Promise<boolean> {
+    if (balance === null || balance > LOW_CREDIT_THRESHOLD) return false;
+    const since = new Date(Date.now() - LOW_CREDIT_QUIET_HOURS * 3600_000).toISOString();
+    const already = await this.repo.countEventsSince("low_credit_warning", since);
+    if (already > 0) return false;
+    await this.repo.logEvent({
+      event: "low_credit_warning",
+      actor: "system",
+      detail: `balance ${balance}`,
+    });
+    return true;
   }
 }

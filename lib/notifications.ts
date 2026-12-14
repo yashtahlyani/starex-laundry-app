@@ -926,3 +926,117 @@ function buildStatusEmailHtml(customerName: string, orderCode: string, bodyText:
 
   return emailShell(content);
 }
+
+// ── Locker housekeeping ─────────────────────────────────────────────────────
+
+/**
+ * The nightly reconciliation's findings, to the owner.
+ *
+ * Only sent when something is actually wrong. A door stuck busy is invisible
+ * otherwise: it looks identical to a working one and simply stops being
+ * offered, so a six-door bank quietly becomes a five-door bank.
+ */
+export async function notifyOwnerOfLockerTrouble(report: {
+  stale: Array<{
+    compartment: string; building: string; city: string;
+    state: string; hoursStuck: number; orderId: string | null;
+  }>;
+  orphaned: Array<{ compartment: string; state: string }>;
+  expired: Array<{ orderId: string; purpose: string; expiredAt: string }>;
+}) {
+  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
+  if (!adminEmail || !resend) return;
+
+  const staleRows = report.stale.map(s => `
+    <tr>
+      <td style="padding:6px;border-bottom:1px solid #eee"><strong>${escapeHtml(s.compartment)}</strong></td>
+      <td style="padding:6px;border-bottom:1px solid #eee">${escapeHtml(s.building)}, ${escapeHtml(s.city)}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee">${escapeHtml(s.state.replace(/_/g, " "))}</td>
+      <td style="padding:6px;border-bottom:1px solid #eee">${s.hoursStuck}h</td>
+    </tr>`).join("");
+
+  const sections: string[] = [];
+
+  if (report.stale.length) {
+    sections.push(`
+      <h3 style="margin:24px 0 8px;font-size:15px;color:#161616">Doors busy for more than a day (${report.stale.length})</h3>
+      <p style="margin:0 0 10px;color:#6B7280;font-size:13px;">Someone should look at these in person. Nothing has been freed automatically — a door that really does hold a customer's clothes must not be opened to the next person.</p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#4A4A4A;border-collapse:collapse;">
+        <tr style="text-align:left;color:#6B7280;font-size:12px;">
+          <th style="padding:6px">Door</th><th style="padding:6px">Where</th><th style="padding:6px">State</th><th style="padding:6px">Stuck</th>
+        </tr>
+        ${staleRows}
+      </table>`);
+  }
+
+  if (report.orphaned.length) {
+    sections.push(`
+      <h3 style="margin:24px 0 8px;font-size:15px;color:#161616">Doors marked busy with no order attached (${report.orphaned.length})</h3>
+      <p style="margin:0 0 10px;color:#6B7280;font-size:13px;">This should not happen. Most likely an order was deleted while it still held a door. These are safe to free from the run board once the door is confirmed empty.</p>
+      <p style="margin:0;font-family:monospace;font-size:13px;color:#4A4A4A;">${report.orphaned.map(o => escapeHtml(o.compartment)).join(" · ")}</p>`);
+  }
+
+  if (report.expired.length) {
+    sections.push(`
+      <h3 style="margin:24px 0 8px;font-size:15px;color:#161616">Customers whose code has expired (${report.expired.length})</h3>
+      <p style="margin:0 0 10px;color:#6B7280;font-size:13px;">Their code no longer opens the door. They need a fresh one from the run board, or a phone call. Generating a replacement spends one credit.</p>
+      <p style="margin:0;font-family:monospace;font-size:13px;color:#4A4A4A;">${report.expired.map(e => `${escapeHtml(e.purpose)} · ${escapeHtml(e.orderId.slice(0, 8))}`).join("<br>")}</p>`);
+  }
+
+  try {
+    await resend.emails.send({
+      from: FROM_EMAIL,
+      to: adminEmail,
+      subject: `Locker check — ${report.stale.length} door${report.stale.length === 1 ? "" : "s"} need a look`,
+      html: `
+        <div style="font-family:sans-serif;max-width:620px;margin:auto;padding:24px;">
+          <h2 style="color:#ED1D24;margin:0 0 4px">Locker check</h2>
+          <p style="margin:0 0 8px;color:#6B7280;font-size:13px;">Last night's look at every busy door.</p>
+          ${sections.join("")}
+          <a href="${SITE_URL}/admin/run" style="display:inline-block;margin-top:24px;color:#ED1D24;font-weight:600;">Open the run board →</a>
+        </div>
+      `,
+    });
+  } catch {
+    // Best-effort — a failed report must not fail the cron.
+  }
+}
+
+/**
+ * The credit balance is running down.
+ *
+ * Raised from the booking and run-board paths, never from a timer: the
+ * Codelocks licence forbids scheduled requests, and a person started those.
+ * Deduplicated in the service so a quiet morning of bookings does not send
+ * six identical warnings.
+ */
+export async function notifyOwnerOfLowLockerCredit(p: {
+  balance: number;
+  threshold: number;
+}) {
+  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
+  if (!adminEmail || !resend) return;
+  const ordersLeft = Math.floor(p.balance / 2);
+  try {
+    await resend.emails.send({
+      from: FROM_EMAIL,
+      to: adminEmail,
+      subject: `Locker credits low — ${p.balance} left (about ${ordersLeft} orders)`,
+      html: `
+        <div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;">
+          <h2 style="color:#ED1D24;margin:0 0 16px">Locker credits are running down</h2>
+          <p style="margin:0 0 16px;color:#4A4A4A;font-size:15px;line-height:1.6;">
+            <strong>${p.balance} credits left.</strong> Each order spends two — one code for the drop off and one for the return — so that is about
+            <strong>${ordersLeft} more order${ordersLeft === 1 ? "" : "s"}</strong>.
+          </p>
+          <p style="margin:0 0 16px;color:#4A4A4A;font-size:15px;line-height:1.6;">
+            At zero, no code can be issued in any building. A customer standing at the locker would get nothing, so please top up in the Codelocks portal before then.
+          </p>
+          <p style="margin:0;color:#8C8C8C;font-size:13px;">You will not get this again for 12 hours, even if more orders come in.</p>
+        </div>
+      `,
+    });
+  } catch {
+    // Best-effort.
+  }
+}
