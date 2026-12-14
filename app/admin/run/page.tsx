@@ -22,7 +22,11 @@ export default async function RunPage({
 
   const lockers = new LockerService(getSupabaseAdmin());
   let sites: Awaited<ReturnType<typeof lockers.listAvailability>> = [];
-  try { sites = await lockers.listAvailability(); } catch { /* shown below */ }
+  // Inactive banks included deliberately. This page is behind requireAdmin,
+  // and a bank is set up, seeded and walked through before its sign goes on
+  // the wall - a board that only shows live banks is empty for exactly the
+  // person doing that work.
+  try { sites = await lockers.listAvailability({ includeInactive: true }); } catch { /* shown below */ }
 
   // One bank is the common case and picking from a list of one is friction, so
   // it opens straight into it.

@@ -26,7 +26,9 @@ export async function GET(_req: NextRequest, { params }: { params: { slug: strin
 
   try {
     const lockers = new LockerService(getSupabaseAdmin());
-    const site = await lockers.findSite(params.slug);
+    // Inactive included: the caller is already past getAdminUser() above, and
+    // a bank being set up is precisely the one staff need the board for.
+    const site = await lockers.findSite(params.slug, { includeInactive: true });
     if (!site) return NextResponse.json({ error: "No such locker bank" }, { status: 404 });
 
     const board = await lockers.runBoard(site.id);

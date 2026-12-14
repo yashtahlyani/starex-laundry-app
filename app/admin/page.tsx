@@ -65,15 +65,17 @@ export default async function AdminDashboardPage({
   const filter = searchParams.filter ?? "";
   const fam    = searchParams.fam ?? "";
 
-  // How many locker banks are live, so the run-board link can hide itself
-  // before the first one is fitted. Swallowed on failure: the console must
-  // open even if the locker tables are missing or Supabase is having a moment.
+  // How many locker banks exist at all, so the run-board link can hide itself
+  // until there is one. Counts inactive banks too: this console is admin-only,
+  // and a bank being set up is exactly the one the board is needed for - it
+  // is the live-only count that made the link a dead end, not the other way
+  // round. Swallowed on failure: the console must open even if the locker
+  // tables are missing or Supabase is having a moment.
   let lockerSiteCount = 0;
   try {
     const { count } = await db
       .from("locker_sites")
-      .select("id", { count: "exact", head: true })
-      .eq("active", true);
+      .select("id", { count: "exact", head: true });
     lockerSiteCount = count ?? 0;
   } catch { /* link stays hidden */ }
 
@@ -278,8 +280,9 @@ export default async function AdminDashboardPage({
           <AdminNewBooking />
           <AdminAvailability />
           {/* The driver's board. A link rather than a tab because the person
-              using it is in a lobby on a phone, not at this desk. Shown only
-              when a bank is live, so it is not a dead end before then. */}
+              using it is in a lobby on a phone, not at this desk. Shown once
+              a bank exists, live or being set up, so it is not a dead end
+              before the first one and not hidden while it is being fitted. */}
           {lockerSiteCount > 0 && (
             <Link
               href="/admin/run"
