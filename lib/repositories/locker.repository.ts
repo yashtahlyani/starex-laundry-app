@@ -103,15 +103,36 @@ export class LockerRepository {
     return (data ?? []) as LockerSiteRow[];
   }
 
-  async findSiteBySlug(slug: string): Promise<LockerSiteRow | null> {
+  /**
+   * A bank by its slug.
+   *
+   * `includeInactive` exists only for the staff preview: a bank is built,
+   * seeded and walked through before the sign goes on the wall, and until
+   * then `active` is false and nothing on the site will show it — which also
+   * means nobody can check the thing before customers meet it.
+   *
+   * Every caller that serves the public leaves it off, so the default is the
+   * safe one. The admin check sits in the route, not here.
+   */
+  async findSiteBySlug(slug: string, opts?: { includeInactive?: boolean }): Promise<LockerSiteRow | null> {
+    let q = this.db
+      .from("locker_sites")
+      .select(SITE_COLS)
+      .eq("slug", slug.trim().toLowerCase());
+    if (!opts?.includeInactive) q = q.eq("active", true);
+    const { data, error } = await q.limit(1);
+    if (error) throw new Error(error.message);
+    return (data?.[0] as LockerSiteRow) ?? null;
+  }
+
+  /** Every bank, live or not. Staff preview only. */
+  async listAllSites(): Promise<LockerSiteRow[]> {
     const { data, error } = await this.db
       .from("locker_sites")
       .select(SITE_COLS)
-      .eq("slug", slug.trim().toLowerCase())
-      .eq("active", true)
-      .limit(1);
+      .order("city");
     if (error) throw new Error(error.message);
-    return (data?.[0] as LockerSiteRow) ?? null;
+    return (data ?? []) as LockerSiteRow[];
   }
 
   async findSiteById(id: string): Promise<LockerSiteRow | null> {
@@ -152,8 +173,10 @@ export class LockerRepository {
    * count fewer than a hundred rows would be a worse trade than the extra
    * round trip, and this stays readable by whoever picks the feature up.
    */
-  async availability(): Promise<SiteAvailability[]> {
-    const sites = await this.listActiveSites();
+  async availability(opts?: { includeInactive?: boolean }): Promise<SiteAvailability[]> {
+    const sites = opts?.includeInactive
+      ? await this.listAllSites()
+      : await this.listActiveSites();
     if (!sites.length) return [];
 
     const { data, error } = await this.db

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { LockerService } from "@/lib/services/locker.service";
+import { getAdminUser } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,20 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const service = new LockerService(getSupabaseAdmin());
-    const availability = await service.listAvailability();
+
+    // Live banks for everyone. If there are none, a signed-in member of staff
+    // sees the ones being set up instead, flagged, so the homepage entry and
+    // the directory can be reviewed before a customer ever meets them. An
+    // anonymous visitor still gets an empty list and sees nothing at all.
+    let availability = await service.listAvailability();
+    let preview = false;
+    if (availability.length === 0 && (await getAdminUser())) {
+      availability = await service.listAvailability({ includeInactive: true });
+      preview = availability.length > 0;
+    }
 
     return NextResponse.json({
+      preview,
       sites: availability.map(({ site, free, total, freeByKind }) => ({
         slug: site.slug,
         building: site.building,
@@ -39,6 +51,6 @@ export async function GET() {
   } catch {
     // Tables absent, or Supabase unreachable. Either way there is nothing to
     // show and nothing to say — the locker entry is simply not there.
-    return NextResponse.json({ sites: [] });
+    return NextResponse.json({ sites: [], preview: false });
   }
 }

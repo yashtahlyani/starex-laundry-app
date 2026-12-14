@@ -2,6 +2,7 @@ import Link from "next/link";
 import { MapPin, Clock, PackageCheck, ArrowRight } from "lucide-react";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { LockerService } from "@/lib/services/locker.service";
+import { getAdminUser } from "@/lib/adminAuth";
 import type { SiteAvailability } from "@/lib/repositories/locker.repository";
 import { SERVICE_AREA, PHONE, PHONE_HREF } from "@/lib/pricing";
 
@@ -18,17 +19,26 @@ export const dynamic = "force-dynamic";
 
 const NAV_H = 72;
 
-async function loadSites(): Promise<SiteAvailability[]> {
+async function loadSites(): Promise<{ sites: SiteAvailability[]; preview: boolean }> {
   try {
-    return await new LockerService(getSupabaseAdmin()).listAvailability();
+    const service = new LockerService(getSupabaseAdmin());
+    const live = await service.listAvailability();
+    if (live.length) return { sites: live, preview: false };
+
+    // Nothing live yet. Staff get to see the banks being set up, so the
+    // thing can be checked before a customer ever meets it.
+    const admin = await getAdminUser();
+    if (!admin) return { sites: [], preview: false };
+    const all = await service.listAvailability({ includeInactive: true });
+    return { sites: all, preview: all.length > 0 };
   } catch {
     // Migration not applied yet. An empty directory is the honest answer.
-    return [];
+    return { sites: [], preview: false };
   }
 }
 
 export default async function LockersPage() {
-  const sites = await loadSites();
+  const { sites, preview } = await loadSites();
   const byCity = sites.reduce<Record<string, SiteAvailability[]>>((acc, s) => {
     (acc[s.site.city] ??= []).push(s);
     return acc;
@@ -36,6 +46,17 @@ export default async function LockersPage() {
 
   return (
     <div style={{ paddingTop: NAV_H, background: "#FFFFFF", minHeight: "70vh" }}>
+      {/* Staff-only. A customer with no live bank sees the empty directory,
+          exactly as before - loadSites() returns nothing for them. */}
+      {preview && (
+        <div style={{
+          background: "#161616", color: "#ffffff", padding: "10px 24px",
+          fontFamily: "Poppins, sans-serif", fontSize: "0.8125rem", fontWeight: 600,
+          textAlign: "center", letterSpacing: "-0.01em",
+        }}>
+          Preview - these banks are not live. Customers see an empty page.
+        </div>
+      )}
       <section style={{ padding: "64px 0 32px" }}>
         <div style={{ maxWidth: 960, margin: "0 auto", padding: "0 24px" }}>
           <p style={{

@@ -11,7 +11,11 @@ import { Lock, ArrowRight } from "lucide-react";
  *
  * WHY IT HIDES ITSELF
  *
- * It renders nothing at all until at least one locker site is live. The
+ * It renders nothing at all until at least one locker site is live, with one
+ * exception: a signed-in member of staff sees banks that are still being set
+ * up, behind a "Staff preview" badge, so this card can be approved before a
+ * customer meets it. The API decides that, not this component - an anonymous
+ * visitor is served an empty list and nothing renders. The
  * homepage is the most valuable surface on the site and a prominent button
  * leading to an empty list is worse than no button: it reads as a broken
  * feature to a customer who was about to book something we can actually
@@ -33,12 +37,16 @@ type SiteSummary = {
 
 export default function LockerEntry() {
   const [sites, setSites] = useState<SiteSummary[] | null>(null);
+  // True only when the API served banks that are not live yet, which it does
+  // only for a signed-in member of staff. An anonymous visitor gets an empty
+  // list and this component renders nothing, exactly as before.
+  const [preview, setPreview] = useState(false);
 
   useEffect(() => {
     let live = true;
     fetch("/api/lockers")
       .then(r => (r.ok ? r.json() : { sites: [] }))
-      .then(d => { if (live) setSites(d.sites ?? []); })
+      .then(d => { if (live) { setSites(d.sites ?? []); setPreview(!!d.preview); } })
       .catch(() => { if (live) setSites([]); });
     return () => { live = false; };
   }, []);
@@ -80,6 +88,16 @@ export default function LockerEntry() {
               }}>
                 New &middot; Smart lockers
               </p>
+              {preview && (
+                <span style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.625rem",
+                  letterSpacing: "0.08em", textTransform: "uppercase",
+                  background: "#161616", color: "#FFFFFF",
+                  padding: "4px 9px", borderRadius: 999, whiteSpace: "nowrap",
+                }}>
+                  Staff preview
+                </span>
+              )}
             </div>
 
             <h2 style={{

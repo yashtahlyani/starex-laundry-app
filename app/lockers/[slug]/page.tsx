@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { MapPin, Shirt, ShoppingBag, Lock } from "lucide-react";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { LockerService } from "@/lib/services/locker.service";
+import { getAdminUser } from "@/lib/adminAuth";
 import type { LockerSiteRow } from "@/lib/repositories/locker.repository";
 import { PHONE, PHONE_HREF, MINIMUM_ORDER } from "@/lib/pricing";
 
@@ -21,12 +22,32 @@ const NAV_H = 72;
 
 type Door = { label: string; kind: "hanging" | "bag"; free: boolean; outOfService: boolean };
 
-async function load(slug: string): Promise<{ site: LockerSiteRow; doors: Door[] } | null> {
+/**
+ * Loads the bank, and tells the page whether it is only visible because a
+ * member of staff is signed in.
+ *
+ * A bank is built, seeded and walked through before its sign goes on the
+ * wall, and until then `active` is false, so nothing on the site shows it.
+ * That is right for customers and useless for the person who has to approve
+ * it. Staff therefore see an inactive bank, clearly marked; a customer
+ * hitting the same URL still gets a 404.
+ */
+async function load(slug: string): Promise<
+  { site: LockerSiteRow; doors: Door[]; preview: boolean } | null
+> {
   try {
     const service = new LockerService(getSupabaseAdmin());
-    const site = await service.findSite(slug);
-    if (!site) return null;
-    return { site, doors: (await service.siteDoors(site.id)) as Door[] };
+
+    const live = await service.findSite(slug);
+    if (live) return { site: live, doors: (await service.siteDoors(live.id)) as Door[], preview: false };
+
+    // Not live. Only now is it worth asking who is looking.
+    const admin = await getAdminUser();
+    if (!admin) return null;
+
+    const draft = await service.findSite(slug, { includeInactive: true });
+    if (!draft) return null;
+    return { site: draft, doors: (await service.siteDoors(draft.id)) as Door[], preview: true };
   } catch {
     return null;
   }
@@ -47,12 +68,23 @@ export default async function LockerSitePage({ params }: { params: { slug: strin
   const found = await load(params.slug);
   if (!found) notFound();
 
-  const { site, doors } = found;
+  const { site, doors, preview } = found;
   const free = doors.filter(d => d.free);
   const full = free.length === 0 && doors.length > 0;
 
   return (
     <div style={{ paddingTop: NAV_H, background: "#FFFFFF", minHeight: "70vh" }}>
+      {/* Staff-only. A customer never reaches this page while the bank is
+          inactive - load() returns null for them and the route 404s. */}
+      {preview && (
+        <div style={{
+          background: "#161616", color: "#ffffff", padding: "10px 24px",
+          fontFamily: "Poppins, sans-serif", fontSize: "0.8125rem", fontWeight: 600,
+          textAlign: "center", letterSpacing: "-0.01em",
+        }}>
+          Preview - this bank is not live. Customers cannot see this page.
+        </div>
+      )}
       <section style={{ padding: "56px 0 24px" }}>
         <div style={{ maxWidth: 760, margin: "0 auto", padding: "0 24px" }}>
           <Link href="/lockers" style={{

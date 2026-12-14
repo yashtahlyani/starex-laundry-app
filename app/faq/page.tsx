@@ -145,7 +145,7 @@ export default function FAQ() {
                   </a>
                 </div>
               ) : (
-                filtered.map((f, i) => <AccordionItem key={i} q={f.q} a={f.a} />)
+                filtered.map(f => <AccordionItem key={f.id} q={f.q} a={f.a} />)
               )}
             </div>
           </div>

@@ -125,12 +125,16 @@ export class LockerService {
 
   // ── Public directory ──────────────────────────────────────────────────────
 
-  listAvailability(): Promise<SiteAvailability[]> {
-    return this.repo.availability();
+  /**
+   * The public directory. Pass includeInactive only behind an admin check:
+   * it is how staff walk a bank before its sign goes up.
+   */
+  listAvailability(opts?: { includeInactive?: boolean }): Promise<SiteAvailability[]> {
+    return this.repo.availability(opts);
   }
 
-  findSite(slug: string): Promise<LockerSiteRow | null> {
-    return this.repo.findSiteBySlug(slug);
+  findSite(slug: string, opts?: { includeInactive?: boolean }): Promise<LockerSiteRow | null> {
+    return this.repo.findSiteBySlug(slug, opts);
   }
 
   findSiteById(id: string): Promise<LockerSiteRow | null> {
