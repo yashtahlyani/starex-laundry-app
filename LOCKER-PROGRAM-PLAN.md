@@ -145,9 +145,20 @@ exactly which boxes are worth opening.
 ## 4. How a day works, fully automated
 
 The bank is 6 doors: `H-01…H-03` hanging (glass, dry cleaning) and
-`B-01…B-03` bag (solid, wash & fold). Every order consumes a **B** door on
-the way in, so the three bag compartments are the bottleneck: **3 drop-offs
-per collection run**. That is the building's daily ceiling with one visit.
+`B-01…B-03` bag (solid, wash & fold).
+
+**Capacity, corrected 15 Dec.** A door is occupied only while laundry is
+physically inside it — not for the whole 24–48h cycle — because the driver
+releases it the moment he takes the bag, and the return leg claims whichever
+door is free *then*. So a bank does not carry `compartments / 2` orders a day,
+as this plan and `lib/lockers.ts` both previously said. It carries roughly one
+order per door per visit, and the real ceiling is **drop-offs between
+collection runs**: with one visit a day and three bag doors, three wash & fold
+drop-offs plus three dry cleaning ones. A second visit doubles it again
+without buying a single lock.
+
+That is worth more than it sounds. It is the difference between a 6-door bank
+serving a 40-unit building and needing a 12-door one.
 
 | # | Actor | What happens | Credit |
 |---|---|---|---|
@@ -162,7 +173,34 @@ per collection run**. That is the building's daily ceiling with one visit.
 
 **Two credits per order. $0.52 USD ≈ $0.73 CAD — 1.2% of our $58.84 average
 order.** The driver's opens cost nothing because the Sub-Master lives on the
-lock.
+lock — no API call, no code, no credit.
+
+### Which code the driver carries — Sub-Master, not Master
+
+The owner's instruction on 15 Dec was "the driver opens using the master code
+or the technician code". Both would work. **Give him the Sub-Master (Program
+04), and keep the Master for the owner.** The lock offers four levels and they
+are not interchangeable:
+
+| Code | Digits | Who | Can it reprogram the lock? |
+|---|---|---|---|
+| Master | 8 | Owner only | **Yes** — everything, including wiping NetCode setup |
+| Sub-Master | 8 | The driver | No. Opens any door, nothing else |
+| Technician | 6 | A fitter, temporarily | No |
+| NetCode | 7 | The customer, one leg | No |
+
+The Sub-Master opens every door in the bank, which is the entire job, and
+cannot change a setting. The Master can re-enter Program 20 and reinitialise a
+lock — and initialisation is accepted once, so a driver who mistypes at the
+wrong moment could take a door out of service until it is factory reset and
+re-fitted. There is no upside to handing that around, and a driver leaves one
+day.
+
+**The Sub-Master is not in this codebase and must never be.** Not in the
+database, not in an environment variable, not in a log. It lives on the lock
+and in the driver's head. A master-level code in a table is a master key to
+every door in every building Starex operates, sitting in something that gets
+exported to CSV.
 
 Both codes must be **Standard (Multi-use)**, not single-use: the pickup code
 is used twice, once by the driver to lock and once by the resident to open.
@@ -773,53 +811,77 @@ Teams link in David's email.
 
 ## 12. What was built, 15 Dec 2026
 
-The resident journey the owner asked for — "scan the QR, it redirects to the
-site, the option is there on the home page to schedule a locker drop off, then
-the locations, then which locker is free, then generate a NetCode" — is built
-and the production build passes. Nothing is visible on the live site yet,
-because no building is switched on.
+The whole resident journey, the driver's board, and both notification legs.
+Verified against the live database with a 23-check harness covering the full
+two-credit cycle, including a race test — three simultaneous claims on one free
+door produced exactly one winner and two refusals, never a duplicate.
+
+### The cycle as built
+
+| # | Actor | What happens | Credit |
+|---|---|---|---|
+| 1 | Resident | Scans QR → `/l/<slug>` → sees free doors → books | — |
+| 2 | System | Claims a door, issues a NetCode, sends it by **WhatsApp and email**, shows it on screen | **1** |
+| 3 | Resident | Types the code at her door → **it locks** | — |
+| 4 | Driver | Opens with the **Sub-Master**, takes the bag, taps *I have the bag* → **door returns to the pool** | free |
+| 5 | Starex | Cleans. The order holds no door at all during this | — |
+| 6 | Driver | Taps *Put laundry in a locker* → claims whichever door is free now, code appears on his phone | **1** |
+| 7 | Driver | Types it at that door → locks. She is sent the **door number and code** | — |
+| 8 | Resident | Types it → opens → takes her laundry → driver taps *collected* | — |
+
+Step 4 is the one that changed on 15 Dec, and it changed the product: her
+original door is gone the moment the bag is, so step 7 is usually a **different
+door**. Every message about collection therefore names the locker as well as
+the code, and the copy warns her it may have moved. Assuming otherwise sends
+her pulling at a stranger's laundry.
+
+### Files
 
 | File | What it does |
 |---|---|
-| `lib/codelocks.ts` | Connect API v4 client. Both planes, `x-api-key`, duration catalogue, init sequence. Falls back to a faithful stub when no key is set. |
-| `lib/lockerCrypto.ts` | AES-256-GCM for codes at rest, so resend can read them back. |
-| `lib/repositories/locker.repository.ts` | Queries, and the compare-and-swap that makes allocation race-safe. |
-| `lib/services/locker.service.ts` | Allocate → issue → record, and the resend path that never calls the API. |
-| `supabase/2026-12-15-locker-banks.sql` | Four tables, two nullable columns on `orders`. Purely additive. |
-| `app/api/lockers/…` | Public availability; one site's doors. No lock identity ever reaches a browser. |
-| `app/l/[slug]` | The short QR target, lower-cased and redirected to the building page. |
-| `app/lockers`, `app/lockers/[slug]` | The directory and the building page with the live door grid. |
-| `components/LockerEntry.tsx` | The homepage entry. Renders nothing until a site is active. |
-| `app/api/bookings/route.ts` | The locker branch: allocate and issue at Confirm. Untouched for ordinary bookings. |
-| `app/book/page.tsx` | Live site lookup, and the door-and-code card on the success screen. |
+| `lib/codelocks.ts` | Connect API v4 — both planes, duration catalogue, init sequence, faithful stub when no key |
+| `lib/lockerCrypto.ts` | AES-256-GCM for codes at rest, so resend can read them back |
+| `lib/repositories/locker.repository.ts` | Queries, the compare-and-swap allocator, the run-board join |
+| `lib/services/locker.service.ts` | The five lifecycle steps; which ones spend money and which do not |
+| `supabase/2026-12-15-locker-banks.sql` | Four tables, two nullable columns on `orders`. **Applied 15 Dec** |
+| `supabase/whatsapp-templates/README.md` | The approved wording, which previously existed nowhere |
+| `app/api/lockers/…` | Public availability, one site's doors, the driver's board, the four order actions, door overrides |
+| `app/l/[slug]` | The short QR target |
+| `app/lockers`, `app/lockers/[slug]` | Directory and building page with the live door grid |
+| `app/admin/run` + `components/LockerRunBoard.tsx` | The driver's board |
+| `components/LockerEntry.tsx` | Homepage entry; renders nothing until a site is active |
+| `app/order/page.tsx` | Her door and code on the tracking page, read from storage |
 
-Four decisions in there are worth knowing about, because each went against the
-obvious choice:
+### Decisions that went against the obvious choice
 
 - **Codes are encrypted, not hashed.** A hash is the reflex and it is wrong:
-  the most common support request will be "resend my code", and regenerating
-  returns the same digits while spending another credit. Hashing would have
-  quietly turned every support call into a charge.
-- **The homepage entry hides itself.** A prominent button leading to an empty
-  list reads as a broken feature to a customer who was about to book something
-  we can deliver today. It appears by itself when a building goes live — no
-  deploy.
-- **A failed code never fails the booking.** The order is real and the address
-  is the building and suite, so a driver can still reach her door. Throwing
-  away a paying order because a lock supplier had a bad minute is the worse
-  outcome.
-- **The hardcoded `LOCKER_SITES` array is gone.** It could say which buildings
-  existed but never which doors were free, which is the only question a
-  resident in a lobby is asking.
+  "resend my code" will be the commonest support request, and regenerating
+  returns the *same digits* while spending another credit. Hashing would have
+  turned every support call into a charge with no symptom until the statement.
+- **The door is released at collection, not at delivery.** Doubles capacity.
+- **A failed code never fails the booking.** The address recorded is the
+  building and suite, so a driver can still reach her door.
+- **Every occupied door has a *Free it* button.** The lock cannot report
+  anything, so the board will drift; one that cannot be corrected by the person
+  standing in front of it decays into a bank where the software thinks every
+  door is busy.
+- **The homepage entry hides itself** until a building is active.
 
-**Still to build:** the driver's run board and the pickup-code leg
-(`issuePickupCode` exists and is not yet wired to a screen), the two WhatsApp
-templates, and the nightly reconciliation of §6.3.
+### Still to build
 
-**Blocked on nothing but hardware and the key.** Set `CODELOCKS_API_KEY` and
-`LOCKER_CODE_SECRET`, insert a site and its doors, record each lock's
-`dev_access_right_uuid`, `time_code` and `random_id` at install, flip
-`active`, and the journey is live.
+- The nightly reconciliation of §6.3 — flag any door untouched for 24h.
+- A low-credit alarm to WhatsApp. The board warns below 20 credits, but only
+  when somebody opens it.
+- `/lockers` is not in the site navigation yet. Deliberate: it says "the first
+  banks are going in now" until a building is live.
+
+### To go live
+
+Set `CODELOCKS_API_KEY` and `LOCKER_CODE_SECRET`. Insert the building and its
+doors. At install, record each lock's `dev_access_right_uuid`, `time_code` and
+`random_id` — the board refuses to show a door as installed without them. Flip
+`active`. Submit the two WhatsApp templates **today**: approval is the longest
+lead time in the plan and costs nothing to start.
 
 ---
 

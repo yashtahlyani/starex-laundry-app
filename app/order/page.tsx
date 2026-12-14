@@ -51,6 +51,18 @@ function OrderTracker() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
   const [order,   setOrder]   = useState<Order | null>(null);
+  /**
+   * The door and code for a locker order.
+   *
+   * This page is where she finds them again, and that is the point: she will
+   * close the booking tab long before she actually walks down to the bank.
+   * The API reads the stored code rather than asking Codelocks, so refreshing
+   * this page costs nothing.
+   */
+  const [locker, setLocker] = useState<{
+    building: string; compartment: string | null; code: string | null;
+    validUntil: string; purpose: "dropoff" | "pickup"; stub: boolean;
+  } | null>(null);
   const [justPaid, setJustPaid] = useState(false);
   // Only decides whether a guest must confirm the order email before
   // cancelling — the server makes the same check independently.
@@ -70,12 +82,13 @@ function OrderTracker() {
 
   async function fetchOrder(trackCode: string) {
     if (!trackCode.trim()) return;
-    setLoading(true); setError(null); setOrder(null);
+    setLoading(true); setError(null); setOrder(null); setLocker(null);
     try {
       const res  = await fetch(`/api/orders/${encodeURIComponent(trackCode.trim().toUpperCase())}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Order not found");
       setOrder(data.order);
+      setLocker(data.locker ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -91,7 +104,7 @@ function OrderTracker() {
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(trackCode.trim().toUpperCase())}`);
       const data = await res.json();
-      if (res.ok) setOrder(data.order);
+      if (res.ok) { setOrder(data.order); setLocker(data.locker ?? null); }
     } catch {}
   }
 
@@ -194,6 +207,55 @@ function OrderTracker() {
                   refreshOrderSilently(order.code);
                 }}
               />
+            )}
+
+            {/* ══ HER DOOR AND CODE ══════════════════════════════════════
+                Leads the page for a locker order, above everything else. She
+                opened this to answer one of two questions — "which locker?"
+                and "what was the code?" — and anything above it is in the way.
+
+                The instruction flips with the leg, and getting it backwards is
+                the most expensive copy mistake in the product. In NetCode
+                Public the same digits lock and unlock, so on the way in the
+                door is ALREADY OPEN and her code locks it; on the way back the
+                driver has locked it and her code opens it. ══ */}
+            {locker && locker.code && order.status !== "cancelled" && (
+              <div className="card rounded-2xl p-6 border-2 border-brand text-center">
+                <p className="text-xs font-body text-[#999]">{locker.building}</p>
+                <p className="text-4xl font-bold font-heading text-[#161616] leading-none mt-1">
+                  {locker.compartment ?? "—"}
+                </p>
+                <p className="text-xs font-body text-[#999] mt-1">your locker</p>
+
+                <p className="text-3xl font-bold font-heading text-brand tracking-[0.18em] mt-5">
+                  {locker.code.split("").join(" ")}
+                </p>
+                <p className="text-xs font-body text-[#999] mt-1">your code</p>
+
+                <div className="bg-[#F7F7F7] rounded-xl p-4 mt-5 text-left">
+                  <p className="text-sm font-bold font-heading text-[#161616]">
+                    {locker.purpose === "dropoff"
+                      ? "The door is already open"
+                      : "Your laundry is waiting"}
+                  </p>
+                  <p className="text-sm font-body text-[#6B6B6B] mt-1.5 leading-relaxed">
+                    {locker.purpose === "dropoff"
+                      ? <>Put your bag in {locker.compartment}, close the door, then type your code to lock it. Keep the code — the same one opens it again when your laundry comes back.</>
+                      : <>Go to {locker.compartment} and type your code to open it. This may not be the locker you dropped off at, so check the number.</>}
+                  </p>
+                </div>
+
+                <p className="text-xs font-body text-[#999] mt-4">
+                  Works until {new Date(locker.validUntil).toLocaleString("en-CA", {
+                    timeZone: "America/Toronto", weekday: "short", hour: "numeric", minute: "2-digit",
+                  })}
+                </p>
+                {locker.stub && (
+                  <p className="text-xs font-bold font-heading text-brand bg-[#FFF1F1] rounded-lg px-3 py-2 mt-3">
+                    TEST CODE — this opens nothing.
+                  </p>
+                )}
+              </div>
             )}
 
             {order.status === "cancelled" && (

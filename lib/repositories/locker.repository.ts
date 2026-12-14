@@ -56,6 +56,24 @@ export interface LockerCodeRow {
   created_at: string;
 }
 
+/**
+ * An in-flight locker order, as the driver's board needs it. Carries the
+ * customer's first name and phone on purpose: a driver standing at a bank with
+ * a bag that will not fit has to be able to ring her, and the board is behind
+ * admin auth.
+ */
+export interface OpenLockerOrder {
+  id: string;
+  code: string;
+  customer_name: string;
+  phone: string;
+  service: string;
+  status: string;
+  price: number | null;
+  created_at: string;
+  locker_compartment_id: string | null;
+}
+
 /** A site plus the live door counts a resident actually wants to see. */
 export interface SiteAvailability {
   site: LockerSiteRow;
@@ -94,6 +112,26 @@ export class LockerRepository {
       .limit(1);
     if (error) throw new Error(error.message);
     return (data?.[0] as LockerSiteRow) ?? null;
+  }
+
+  async findSiteById(id: string): Promise<LockerSiteRow | null> {
+    const { data, error } = await this.db
+      .from("locker_sites")
+      .select(SITE_COLS)
+      .eq("id", id)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return (data?.[0] as LockerSiteRow) ?? null;
+  }
+
+  async findCompartment(id: string): Promise<CompartmentRow | null> {
+    const { data, error } = await this.db
+      .from("locker_compartments")
+      .select(COMPARTMENT_COLS)
+      .eq("id", id)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return (data?.[0] as CompartmentRow) ?? null;
   }
 
   async listCompartments(siteId: string): Promise<CompartmentRow[]> {
@@ -164,6 +202,8 @@ export class LockerRepository {
     siteId: string;
     orderId: string;
     preferKinds: CompartmentKind[];
+    /** awaiting_dropoff on the way in, awaiting_pickup on the way back. */
+    stateAfter: "awaiting_dropoff" | "awaiting_pickup";
   }): Promise<CompartmentRow | null> {
     for (const kind of opts.preferKinds) {
       const { data: candidates, error } = await this.db
@@ -180,7 +220,7 @@ export class LockerRepository {
         const { data: claimed, error: claimError } = await this.db
           .from("locker_compartments")
           .update({
-            state: "awaiting_dropoff",
+            state: opts.stateAfter,
             order_id: opts.orderId,
             updated_at: new Date().toISOString(),
           })
@@ -267,6 +307,28 @@ export class LockerRepository {
       .limit(1);
     if (error) throw new Error(error.message);
     return (data?.[0] as LockerCodeRow) ?? null;
+  }
+
+  // ── The driver's board ────────────────────────────────────────────────
+
+  /**
+   * Locker orders at a site that are still in flight.
+   *
+   * "In flight" is anything not delivered or cancelled, because an order whose
+   * laundry is at the shop holds no compartment at all and would otherwise
+   * vanish from the board between collection and return — which is exactly the
+   * window in which the driver needs to see it, so he knows a return drop is
+   * owed here.
+   */
+  async openOrdersForSite(siteId: string): Promise<OpenLockerOrder[]> {
+    const { data, error } = await this.db
+      .from("orders")
+      .select("id, code, customer_name, phone, service, status, price, created_at, locker_compartment_id")
+      .eq("locker_site_id", siteId)
+      .not("status", "in", "(delivered,cancelled)")
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as OpenLockerOrder[];
   }
 
   // ── Events ────────────────────────────────────────────────────────────────

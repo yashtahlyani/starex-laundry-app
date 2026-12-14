@@ -253,19 +253,38 @@ sort of button someone later rewires to "regenerate".
 
 Covered in §4. The system assigns the compartment; the driver taps once.
 
+> **It is almost always a DIFFERENT door (clarified 15 Dec).** Her original
+> compartment went back into the pool the moment the driver opened it with the
+> Sub-Master and took her bag — that release is what doubles a bank's capacity
+> — so by the time her laundry comes back it is quite likely holding somebody
+> else's washing. The return leg claims whichever door is free then.
+>
+> Everything downstream has to assume the door moved: the message names the
+> locker as well as the code, the tracking card shows the locker, and B2 below
+> carries an explicit line telling her to check the number. Her memory of
+> "I used H-01" is the thing that will send her pulling at a stranger's door.
+
 ### B2. She gets the message
 
 New template `locker_ready`:
 
 > Hi {{1}}, your laundry is back.
-> Order {{2}} · {{3}}
-> **Locker {{4}} · Code {{5}}**
-> Type the code to open. Valid until {{6}}.
+> Order {{2}}
+> **Locker {{3}} at {{5}} · Code {{4}}**
+> Type your code on the keypad to open the locker and take your laundry.
+> Please check the locker number — this may not be the same locker you
+> dropped off at.
+
+As submitted, with its variable map, in
+[supabase/whatsapp-templates/README.md](supabase/whatsapp-templates/README.md).
 
 Note the verb changes: on the way in the code *locks*, on the way out it
 *opens*. Two templates, two sentences, no shared wording. Getting cute and
 reusing one template here would produce an instruction that is wrong half
 the time.
+
+The last line is not padding — see B1. It is the only thing standing between
+her and the wrong door.
 
 ### B3. She collects
 

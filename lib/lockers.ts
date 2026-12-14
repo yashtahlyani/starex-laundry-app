@@ -56,11 +56,20 @@
  *
  * CAPACITY, WHICH THE DECK DOES NOT STATE
  *
- * A compartment is occupied for the whole cycle -- drop-off through
- * collection -- so at a 24-48h turnaround a bank of `compartments` doors
- * sustains roughly compartments/2 orders a day for the entire building.
- * Recorded here because it is the number that decides whether a building is
- * served or oversold, and nothing else in the codebase knows it.
+ * Corrected 15 Dec 2026. This file used to say a bank sustains roughly
+ * `compartments / 2` orders a day, on the reasoning that a door is occupied
+ * for the whole drop-off-through-collection cycle. That is not how it works:
+ * the driver opens with the Sub-Master, takes the bag, and the door goes
+ * STRAIGHT back to the pool -- the laundry spends the next 24-48h at the shop
+ * holding no door at all, and the return leg claims whichever door is free
+ * then, usually a different one.
+ *
+ * So a door is busy only while laundry is physically inside it, and the real
+ * ceiling is drop-offs BETWEEN COLLECTION RUNS rather than per day: about one
+ * order per door per visit. A second visit a day doubles a building's capacity
+ * without buying a lock. Recorded here because it is the number that decides
+ * whether a building is served or oversold, and because the previous figure
+ * would have had us quoting a 12-door bank where 6 will do.
  */
 
 /** An unknown slug is not an error: it is simply not a locker booking. */

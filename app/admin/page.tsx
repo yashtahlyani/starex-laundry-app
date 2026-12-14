@@ -14,7 +14,7 @@ import { getItemTracking } from "@/lib/itemTracking";
 import AdminCustomers, { groupCustomers, filterCustomers } from "@/components/AdminCustomers";
 import { orderCodeColor } from "@/lib/orderCode";
 import { calculateHst, PER_LB_SERVICES } from "@/lib/pricing";
-import { Bell, AlertTriangle, X, Download } from "lucide-react";
+import { Bell, AlertTriangle, X, Download, Lock } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +64,18 @@ export default async function AdminDashboardPage({
   const q      = searchParams.q?.toLowerCase() ?? "";
   const filter = searchParams.filter ?? "";
   const fam    = searchParams.fam ?? "";
+
+  // How many locker banks are live, so the run-board link can hide itself
+  // before the first one is fitted. Swallowed on failure: the console must
+  // open even if the locker tables are missing or Supabase is having a moment.
+  let lockerSiteCount = 0;
+  try {
+    const { count } = await db
+      .from("locker_sites")
+      .select("id", { count: "exact", head: true })
+      .eq("active", true);
+    lockerSiteCount = count ?? 0;
+  } catch { /* link stays hidden */ }
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -265,6 +277,29 @@ export default async function AdminDashboardPage({
         <div style={{ marginBottom: 20, display: "flex", gap: 10, flexWrap: "wrap" }}>
           <AdminNewBooking />
           <AdminAvailability />
+          {/* The driver's board. A link rather than a tab because the person
+              using it is in a lobby on a phone, not at this desk. Shown only
+              when a bank is live, so it is not a dead end before then. */}
+          {lockerSiteCount > 0 && (
+            <Link
+              href="/admin/run"
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 8,
+                fontFamily: "Poppins, sans-serif", fontWeight: 600, fontSize: "0.82rem",
+                border: "1px solid #E5E5E5", borderRadius: 12, padding: "9px 16px",
+                color: "#161616", textDecoration: "none", background: "#FFFFFF",
+              }}
+            >
+              <Lock size={14} style={{ color: "#B30F14" }} />
+              Locker run
+              <span style={{
+                background: "rgba(184,50,79,0.1)", color: "#B30F14", borderRadius: 999,
+                padding: "1px 7px", fontSize: "0.7rem", fontWeight: 700,
+              }}>
+                {lockerSiteCount}
+              </span>
+            </Link>
+          )}
         </div>
 
         {tab === "orders" && filter && FILTER_LABELS[filter] && (

@@ -249,6 +249,146 @@ async function sendCustomerNoteEmail(
   }
 }
 
+// ─── Locker codes ──────────────────────────────────────────────────
+
+/**
+ * Send a locker door number and code, by WhatsApp and email both.
+ *
+ * Both channels, deliberately and always. A code is useless at the moment she
+ * needs it if it went to the one place she is not looking — and unlike a
+ * status update, there is no recovering from that standing in a lobby with a
+ * bag. Email is also the channel that survives: WhatsApp messages get buried
+ * under a day of chat, and she may need this code 48 hours later to collect.
+ *
+ * `purpose` picks the wording, and the difference between the two is not
+ * cosmetic:
+ *
+ *   dropoff — the door is ALREADY OPEN and her code LOCKS it.
+ *   pickup  — the driver has locked it and her code OPENS it.
+ *
+ * Same code, opposite instruction, because in NetCode Public mode the same
+ * digits do both jobs. Copy that gets this backwards is the most expensive
+ * sentence in the product: she stands there typing at a door that was never
+ * locked, or waits for a door to open that she has just locked again.
+ *
+ * The compartment label is never omitted from the pickup message. The door she
+ * collects from is usually NOT the one she dropped into — hers went back into
+ * the pool the moment the driver took the bag — so assuming is how she ends up
+ * pulling at a stranger's laundry.
+ */
+export async function sendLockerCode(p: {
+  orderId: string;
+  orderCode: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  building: string;
+  compartment: string;
+  code: string;
+  validUntil: Date;
+  purpose: "dropoff" | "pickup";
+  /** True when no Codelocks key is set — says so, rather than looking real. */
+  stub?: boolean;
+}) {
+  await Promise.allSettled([
+    sendLockerCodeEmail(p),
+    dispatchWhatsApp(p.orderId, p.customerPhone, `locker_${p.purpose}`, {
+      "1": p.customerName,
+      "2": p.orderCode,
+      "3": p.compartment,
+      "4": p.code,
+      "5": p.building,
+    }),
+  ]);
+}
+
+function lockerInstruction(purpose: "dropoff" | "pickup", compartment: string) {
+  return purpose === "dropoff"
+    ? {
+        heading: "Your locker is ready",
+        lead: `Locker <strong>${escapeHtml(compartment)}</strong> is being held for you. The door is already unlocked.`,
+        steps: [
+          `Put your bag in locker ${escapeHtml(compartment)}.`,
+          "Close the door.",
+          "Type your code on the keypad to lock it.",
+        ],
+        keep: "Keep this code — the same one opens your locker when your laundry comes back clean.",
+      }
+    : {
+        heading: "Your laundry is back",
+        lead: `Your clean laundry is waiting in locker <strong>${escapeHtml(compartment)}</strong>.`,
+        steps: [
+          `Go to locker ${escapeHtml(compartment)}.`,
+          "Type your code on the keypad to open it.",
+          "Take your laundry — the door can stay open for the next person.",
+        ],
+        keep: `Please note this may not be the same locker you dropped off at — collect from ${escapeHtml(compartment)}.`,
+      };
+}
+
+async function sendLockerCodeEmail(p: {
+  orderId: string; orderCode: string; customerName: string; customerEmail: string;
+  building: string; compartment: string; code: string; validUntil: Date;
+  purpose: "dropoff" | "pickup"; stub?: boolean;
+}) {
+  if (!resend) {
+    await logNotification(p.orderId, "email", `locker_${p.purpose}`, "skipped");
+    return;
+  }
+  const t = lockerInstruction(p.purpose, p.compartment);
+  const until = p.validUntil.toLocaleString("en-CA", {
+    timeZone: "America/Toronto", weekday: "long", hour: "numeric", minute: "2-digit",
+  });
+  // Spaced, because she is reading digits off a screen and typing them into a
+  // keypad one at a time, probably one-handed, probably holding a bag.
+  const spaced = p.code.split("").join(" ");
+
+  const content = `
+    <h2 style="margin:0 0 6px;color:#1a1a2e;font-size:20px;">${t.heading}</h2>
+    <p style="margin:0 0 20px;color:#555;font-size:15px;line-height:1.5;">
+      Hi ${escapeHtml(p.customerName)}, ${t.lead}
+    </p>
+
+    <table width="100%" cellpadding="0" cellspacing="0" role="presentation"
+           style="border:2px solid #ED1D24;border-radius:12px;margin:0 0 24px;">
+      <tr><td style="padding:24px;text-align:center;">
+        <p style="margin:0 0 2px;color:#999;font-size:12px;text-transform:uppercase;letter-spacing:1px;">${escapeHtml(p.building)}</p>
+        <p style="margin:0 0 2px;color:#1a1a2e;font-size:38px;font-weight:700;line-height:1.1;">${escapeHtml(p.compartment)}</p>
+        <p style="margin:0 0 18px;color:#999;font-size:13px;">your locker</p>
+        <p style="margin:0 0 2px;color:#ED1D24;font-size:30px;font-weight:700;letter-spacing:6px;">${escapeHtml(spaced)}</p>
+        <p style="margin:0;color:#999;font-size:13px;">your code</p>
+      </td></tr>
+    </table>
+
+    <ol style="margin:0 0 20px;padding-left:20px;color:#555;font-size:15px;line-height:1.7;">
+      ${t.steps.map(s => `<li>${s}</li>`).join("")}
+    </ol>
+
+    <p style="margin:0 0 20px;padding:14px 16px;background:#f7f7f7;border-radius:8px;color:#555;font-size:14px;line-height:1.6;">
+      ${t.keep}
+    </p>
+
+    <p style="margin:0 0 6px;color:#888;font-size:13px;">Works until ${escapeHtml(until)}.</p>
+    <p style="margin:0;color:#888;font-size:13px;">Order ${escapeHtml(p.orderCode)}</p>
+    ${p.stub ? `<p style="margin:18px 0 0;padding:10px 12px;background:#fff1f1;border-radius:8px;color:#B30F14;font-size:13px;font-weight:700;">TEST CODE — this opens nothing. No Codelocks key is configured.</p>` : ""}
+  `;
+
+  try {
+    const { data, error } = await resend.emails.send({
+      from: FROM_EMAIL,
+      to: p.customerEmail,
+      replyTo: REPLY_TO,
+      subject: p.purpose === "dropoff"
+        ? `Locker ${p.compartment} is yours — your code is inside (${p.orderCode})`
+        : `Your laundry is in locker ${p.compartment} — ${p.orderCode}`,
+      html: emailShell(content),
+    });
+    await logNotification(p.orderId, "email", `locker_${p.purpose}`, error ? "failed" : "sent", data?.id);
+  } catch {
+    await logNotification(p.orderId, "email", `locker_${p.purpose}`, "failed");
+  }
+}
+
 // ─── Owner notifications ────────────────────────────────────────────────────
 // Alerts the owner's inbox on new activity, so they don't have to keep
 // refreshing /admin to notice a new booking or message. Set
@@ -530,6 +670,11 @@ const WHATSAPP_TEMPLATES: Record<string, string | undefined> = {
   cancelled:          process.env.TWILIO_TEMPLATE_CANCELLED,
   custom_note:        process.env.TWILIO_TEMPLATE_CUSTOM_NOTE,
   payment_received:   process.env.TWILIO_TEMPLATE_PAYMENT_RECEIVED,
+  // Locker codes. Submitted as Utility templates — the approved wording is
+  // recorded in supabase/whatsapp-templates/README.md, which exists precisely
+  // because the wording of the eight templates above is written down nowhere.
+  locker_dropoff:     process.env.TWILIO_TEMPLATE_LOCKER_DROPOFF,
+  locker_ready:       process.env.TWILIO_TEMPLATE_LOCKER_READY,
 };
 
 async function sendBookingWhatsApp(p: BookingNotificationPayload) {

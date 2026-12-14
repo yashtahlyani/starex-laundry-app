@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { BookingService } from "@/lib/services/booking.service";
 import { PLANS } from "@/lib/pricing";
 import { enqueueBookingConfirmation } from "@/lib/queue/notification.queue";
-import { notifyOwnerOfNewOrder } from "@/lib/notifications";
+import { notifyOwnerOfNewOrder, sendLockerCode } from "@/lib/notifications";
 import { describeSource } from "@/lib/attribution";
 import { checkRateLimit, clientIp } from "@/lib/redis/rateLimit";
 import { getAdminUser } from "@/lib/adminAuth";
@@ -303,6 +303,25 @@ export async function POST(req: NextRequest) {
           await db.from("orders")
             .update({ locker_site_id: site.id })
             .eq("id", result.orderId);
+
+          // Both channels, always. The success screen shows the code too, but
+          // she will close that tab and then stand at the bank two hours later
+          // needing it — so it has to exist somewhere she can find it again.
+          // Awaited, because on Vercel the function can freeze the instant the
+          // response is sent and an un-awaited send would go out *sometimes*.
+          await sendLockerCode({
+            orderId: result.orderId,
+            orderCode: result.orderCode,
+            customerName: name.trim(),
+            customerEmail: email.trim().toLowerCase(),
+            customerPhone: phone.trim(),
+            building: site.building,
+            compartment: issued.compartmentLabel,
+            code: issued.code,
+            validUntil: issued.validUntil,
+            purpose: "dropoff",
+            stub: issued.stub,
+          }).catch(() => { /* she still has the code on screen */ });
         }
       } catch (err: any) {
         lockerError = err instanceof LockerFullError
