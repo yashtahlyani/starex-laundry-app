@@ -277,14 +277,25 @@ export async function POST(req: NextRequest) {
     // far worse outcome than a doorstep collection nobody asked for.
     let locker: {
       compartment: string; kind: CompartmentKind; code: string;
-      validUntil: string; building: string; stub: boolean;
+      validUntil: string; building: string; stub: boolean; preview: boolean;
     } | null = null;
     let lockerError: string | null = null;
 
     if (lockerSlug) {
       const lockerService = new LockerService(db);
       try {
-        const site = await lockerService.findSite(lockerSlug);
+        // Live banks for everyone. A bank that is not switched on yet is
+        // reachable only by staff, so the journey can be walked end to end
+        // before a sign goes on a wall - without that, the booking step, the
+        // one most worth checking, falls back to a doorstep pickup and the
+        // person reviewing it never sees a door number or a code at all.
+        let site = await lockerService.findSite(lockerSlug);
+        let previewBooking = false;
+        if (!site && staff) {
+          site = await lockerService.findSite(lockerSlug, { includeInactive: true });
+          previewBooking = !!site;
+        }
+
         if (!site) {
           lockerError = "We couldn't find that locker bank, so we've booked a doorstep pickup instead.";
         } else {
@@ -300,9 +311,21 @@ export async function POST(req: NextRequest) {
             validUntil: issued.validUntil.toISOString(),
             building: site.building,
             stub: issued.stub,
+            preview: previewBooking,
           };
           await db.from("orders")
-            .update({ locker_site_id: site.id })
+            .update({
+              locker_site_id: site.id,
+              // A test order has to be obvious in the list, not inferred from
+              // the building name. Appended to orderNotes rather than
+              // replacing it, so the staff note and the estimate survive.
+              ...(previewBooking
+                ? {
+                    notes: ["PREVIEW TEST ORDER - not a real customer", orderNotes]
+                      .filter(Boolean).join(" - ").slice(0, 2000),
+                  }
+                : {}),
+            })
             .eq("id", result.orderId);
 
           // Both channels, always. The success screen shows the code too, but

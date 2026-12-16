@@ -238,7 +238,7 @@ function BookPageInner() {
   const [done, setDone] = useState(false);
   /** The door and code issued at Confirm, shown on the success screen. */
   const [issuedLocker, setIssuedLocker] = useState<{
-    compartment: string; code: string; validUntil: string; building: string; stub: boolean;
+    compartment: string; code: string; validUntil: string; building: string; stub: boolean; preview?: boolean;
   } | null>(null);
   const [lockerIssueError, setLockerIssueError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -533,6 +533,20 @@ function BookPageInner() {
                   padding: "8px 10px", margin: "14px 0 0",
                 }}>
                   TEST CODE &mdash; no Codelocks key configured. This opens nothing.
+                </p>
+              )}
+
+              {/* The bank itself is not switched on. Separate fact from the
+                  code being a stub, and worth saying on its own: the code
+                  could be real one day while the building still is not. */}
+              {issuedLocker.preview && (
+                <p style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.75rem",
+                  color: "#FFFFFF", background: "#161616", borderRadius: 8,
+                  padding: "8px 10px", margin: "10px 0 0",
+                }}>
+                  PREVIEW BOOKING &mdash; this locker bank is not live. The order is
+                  marked as a test in the admin console.
                 </p>
               )}
             </motion.div>
