@@ -52,6 +52,9 @@ export async function GET(_req: NextRequest, { params }: { params: { slug: strin
       site: {
         slug: site.slug, building: site.building,
         address: site.address, city: site.city, accessNote: site.access_note,
+        // The board is the one screen that looks completely live whether or
+        // not the bank is, because every button on it works. It has to say so.
+        active: site.active,
       },
       ...board,
       credits,

@@ -40,7 +40,7 @@ type Door = {
 };
 
 type Board = {
-  site: { slug: string; building: string; address: string; city: string; accessNote: string | null };
+  site: { slug: string; building: string; address: string; city: string; accessNote: string | null; active?: boolean };
   doors: Door[];
   awaitingReturn: Order[];
   credits: number | null;
@@ -141,6 +141,16 @@ export default function LockerRunBoard({ slug }: { slug: string }) {
 
   return (
     <div className="space-y-5">
+      {/* Every button here works on a bank that is not switched on, which is
+          the point - it is how the round gets walked before the sign goes up.
+          But that makes this screen indistinguishable from a live one, so it
+          says which it is. */}
+      {board.site.active === false && (
+        <div className="rounded-2xl bg-gray-900 px-4 py-3 text-center text-sm font-semibold text-white">
+          Preview &mdash; {board.site.building} is not live. Residents cannot book here.
+        </div>
+      )}
+
       {/* ── The big code takeover ─────────────────────────────────────────── */}
       {showCode && (
         <div className="rounded-2xl border-2 border-brand bg-white p-6 text-center">
