@@ -8,7 +8,8 @@
 // site was billed $40 for a $4.99 shirt.
 
 import { buildEstimate, MINIMUM_ORDER, calculateHst } from "../lib/pricing.ts";
-import { LOCKER_SITES, isLockerOrder, lockerNote, lockerAddress, findLockerSite } from "../lib/lockers.ts";
+import { isLockerOrder, lockerNote, lockerAddress } from "../lib/lockers.ts";
+import { readFileSync } from "node:fs";
 
 let fails = 0;
 const check = (name, ok, got) => {
@@ -64,11 +65,26 @@ check("driver gets the building, not the suite alone",
   lockerAddress(site, "1204"));
 
 console.log("\n--- an unknown slug must never waive the minimum ---\n");
-check("unknown slug is not a locker site", findLockerSite("not-a-building") === null, "null");
-check("empty / missing slug is not a locker site",
-  findLockerSite("") === null && findLockerSite(null) === null && findLockerSite(undefined) === null, "null");
-check("registry is empty until a building signs", LOCKER_SITES.length === 0,
-  `${LOCKER_SITES.length} site(s) listed`);
+// This used to be checked against LOCKER_SITES, a hardcoded array. Banks live
+// in the database now, so that array is gone and these three checks crashed
+// the whole script on import -- silently, since nothing runs it on a hook.
+// They are rewritten against the guarantee that actually protects the money
+// today: the client waives the $40 floor optimistically, on a slug anyone can
+// type into the URL, and the only reason that is safe is that the server
+// never prices from what the browser sends. Staff set `price` on weigh-in.
+// If a future change makes the booking route trust a client estimate, a
+// forged ?locker= slug starts costing real money -- so the absence is checked
+// rather than assumed.
+const route = readFileSync(new URL("../app/api/bookings/route.ts", import.meta.url), "utf8");
+check("the booking route never builds an estimate from the request",
+  !/buildEstimate/.test(route),
+  /buildEstimate/.test(route) ? "FOUND buildEstimate in the booking route" : "none in app/api/bookings/route.ts");
+check("the booking route never waives a minimum",
+  !/waiveMinimum/.test(route),
+  "no waiveMinimum in app/api/bookings/route.ts");
+check("an unresolved slug falls back to a doorstep pickup, not a free pass",
+  /doorstep pickup instead/.test(route),
+  "route has the doorstep fallback for an unresolved slug");
 
 console.log(fails ? `\n${fails} FAILED` : "\nAll locker pricing checks passed.");
 process.exit(fails ? 1 : 0);
