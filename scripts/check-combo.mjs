@@ -45,14 +45,17 @@ for (const n of [PARKA, FEATHER]) {
 
 console.log("\n--- a parka cannot ride the combo ---\n");
 // 4 shirts + a parka is exactly 5 pieces, and the combo fills itself most
-// expensive first -- so without the flag the $39.99 coat would go free.
+// expensive first -- so without the flag the coat would go free. The price
+// is read from the catalog rather than typed here: it was hardcoded at
+// $39.99 and went stale the day the owner raised it (21 Dec 2026).
+const PARKA_PRICE = lookupCatalogItem(K(PARKA))?.item.price ?? 0;
 const sel = { [K(SHIRT)]: 4, [K(PARKA)]: 1 };
 const e = buildEstimate({ serviceId: "dry-clean", selection: sel, isCombo: true });
 const parka = e.lines.find(l => l.name === PARKA);
-check("parka is still billed", parka && near(parka.lineTotal, 39.99) && parka.comboCovered === 0,
+check("parka is still billed", parka && near(parka.lineTotal, PARKA_PRICE) && parka.comboCovered === 0,
   `billed ${money(parka?.lineTotal ?? 0)}, comboCovered=${parka?.comboCovered}`);
-check("total is the combo plus the parka", near(e.subtotal, DRY_CLEAN_COMBO.priceCad + 39.99),
-  `${money(e.subtotal)} = ${money(DRY_CLEAN_COMBO.priceCad)} + ${money(39.99)}`);
+check("total is the combo plus the parka", near(e.subtotal, DRY_CLEAN_COMBO.priceCad + PARKA_PRICE),
+  `${money(e.subtotal)} = ${money(DRY_CLEAN_COMBO.priceCad)} + ${money(PARKA_PRICE)}`);
 
 console.log("\n--- a feather duvet cannot take the one blanket slot ---\n");
 // The combo includes "1 blanket or quilt". The feather one is excluded, so it

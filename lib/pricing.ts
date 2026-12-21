@@ -269,9 +269,13 @@ export const CATALOG: CatalogTab[] = [
           // over the odds.
           { name: "Gents Kurta", price: 12.99, from: true },
           { name: "Ladies Kurti", price: 14.99, from: true },
-          // Out of the combo per the owner, 27 Nov 2026: at $39.99 a single
-          // parka is most of the $50 the whole 5-piece deal costs.
-          { name: "Parka / Canada Goose Style Jacket", price: 39.99, from: true, comboExcluded: true },
+          // Out of the combo per the owner, 27 Nov 2026: a single parka is
+          // most of the $50 the whole 5-piece deal costs. Raised from $39.99
+          // to $49.99 per the owner, WhatsApp 21 Dec 2026 ("make parka
+          // jackets category starting from 49.99") -- which also means a
+          // parka now costs the same as the entire combo, so the exclusion
+          // matters more than it did, not less.
+          { name: "Parka / Canada Goose Style Jacket", price: 49.99, from: true, comboExcluded: true },
           { name: "Punjabi Suit 2 Pcs", price: 24.99, from: true, pieces: 2 },
           { name: "Saree", price: 29.99, from: true },
         ],
@@ -323,7 +327,11 @@ export const CATALOG: CatalogTab[] = [
         title: "Special Care",
         items: [
           { name: "Wedding Dress", price: 249.99, from: true, comboExcluded: true },
-          { name: "Lehenga", price: 149.99, from: true, comboExcluded: true },
+          // Lowered from $149.99 per the owner, WhatsApp 21 Dec 2026
+          // ("lehnga starting from 99.99"). `from` is doing real work on this
+          // line: a heavy bridal lehenga is still quoted above this on
+          // inspection -- $99.99 is the entry price, not the ceiling.
+          { name: "Lehenga", price: 99.99, from: true, comboExcluded: true },
           { name: "Carpet", price: 74.99, from: true, comboExcluded: true },
         ],
       },
