@@ -901,19 +901,79 @@ templates are customer templates and an owner alert would need its own
 submission and approval, which is a week of lead time for something email
 already does today.
 
+### Built on 24 Dec 2026 — the morning the locks arrived
+
+Scoped on a 25-minute call with the owner. Five things, in his order.
+
+| Asked for | Built |
+|---|---|
+| "in homepage locker drop off option" | Already there; it now also appears while banks are only *coming soon*, with a different heading and no booking CTA — a button that books nothing is worse than no button |
+| "the location where we have lockers ... 1st live then 5-6 and there coming soon" | Third site state `announce`. `active` keeps its exact meaning, so the allocator, the booking path and the $40 waiver are untouched |
+| "inside of each the timings ... a mall which is till 8, some 24 hours" | Per-site hours, read as **local Toronto time**, with a live Open now / Closed now badge |
+| "there are 6 in each ... above 20lbs or a blanket, assign the upper bigger locker" | `preferredCompartment()` — bulky item, ≥20 lb, large order, or pressed garments take the tall bay |
+| "upload the image ... after uploading only the codelock will be generated" | Required photo, checked before the order row is written |
+
+#### Two decisions worth knowing about
+
+**The photo asks for the bag, not the door.** The instruction was a photo "of
+the locker where he has dropped clothes". That photo cannot exist at the point
+the picker is on screen: the code is what opens the door, so she has not been
+to the bank and there is nothing to photograph. Gating the code on it would
+gate it on nothing. It asks for the bag instead — what she can photograph now,
+and what is actually in dispute later ("you said you sent four shirts").
+The photo of the closed door is stronger evidence and is **not built**;
+`locker_proof_photos.purpose` already carries `collected` and `returned` so it
+can be added without a migration.
+
+**Hours show nothing when unknown.** Never a guess, and never a default of
+"24 hours". The failure runs one way: a resident who drives over at nine
+because the page implied a 24-hour service, and finds the shutter down with
+her laundry in the boot, has had the worst experience this product can produce.
+
+#### New files
+
+| File | What it does |
+|---|---|
+| `supabase/2026-12-24-locker-hours-and-proof.sql` | Hours, `announce`, `locker_proof_photos`, the private `locker-proof` bucket. **NOT YET APPLIED** |
+| `lib/lockerProof.ts` | Bucket, size cap, magic-byte sniffing, and the one regex the upload route and the booking route must agree on |
+| `app/api/lockers/proof/route.ts` | The upload. Unauthenticated by necessity — it runs before an order exists — so rate-limited, size-capped and sniffed |
+| `app/api/lockers/proof/[orderCode]/route.ts` | Staff viewer, 10-minute signed URLs. Without it the photos are write-only |
+| `components/LockerProofUpload.tsx` | The picker. Uploads on pick, not on submit |
+| `scripts/locker-site.mjs` | Add a bank, set its hours, announce it, switch it on — without hand-writing SQL against production |
+| `scripts/check-locker-sizing.mjs` | 65 checks: sizing, hours across time zones, path validation, upload sniffing |
+
+#### Schema skew is handled
+
+A Vercel deploy and a Supabase migration are two manual acts and cannot be
+atomic. PostgREST fails the **whole query** on one unknown column, so without
+care the deploy would have emptied the directory, 404'd every building page
+and silently downgraded locker bookings to doorstep pickups until the SQL ran.
+Site reads now try the wide shape and fall back to the narrow one on `42703`.
+Verified against the live, un-migrated database.
+
 ### Still to build
 
 - `/lockers` is not in the site navigation yet. Deliberate: it says "the first
   banks are going in now" until a building is live.
+- The photo of the **closed door**, after drop-off. Schema is ready; no UI.
+- Sushil has no screen for locker sites — `scripts/locker-site.mjs` is the
+  interface. Fine for one bank, thin at six.
 
 ### To go live
 
-Set `CODELOCKS_API_KEY`, `LOCKER_CODE_SECRET` and `CRON_SECRET` (all three are
-documented in `.env.example`). Insert the building and its doors. At install,
-record each lock's `dev_access_right_uuid`, `time_code` and `random_id` — the
-board refuses to show a door as installed without them. Flip `active`. Submit
-the two WhatsApp templates **today**: approval is the longest lead time in the
-plan and costs nothing to start.
+1. **Apply `supabase/2026-12-24-locker-hours-and-proof.sql`.** Until it runs,
+   the photo upload fails, and a locker booking cannot complete at all.
+2. Set `CODELOCKS_API_KEY`, `LOCKER_CODE_SECRET` and `CRON_SECRET` (all three
+   documented in `.env.example`). `CRON_SECRET` is still unset, so the nightly
+   reconciliation returns 401 instead of running.
+3. Add the building: `node scripts/locker-site.mjs add --slug … --doors 6`.
+4. At install, record each lock's `dev_access_right_uuid`, `time_code` and
+   `random_id`. `activate` **refuses** without them — a live door with no
+   access right takes a booking, spends a credit, and hands a customer a code
+   that opens nothing.
+5. `node scripts/locker-site.mjs activate --slug …`
+6. Submit the two WhatsApp templates. Approval is the longest lead time in the
+   plan and costs nothing to start.
 
 ---
 
