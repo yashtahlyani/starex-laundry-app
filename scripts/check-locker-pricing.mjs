@@ -86,5 +86,72 @@ check("an unresolved slug falls back to a doorstep pickup, not a free pass",
   /doorstep pickup instead/.test(route),
   "route has the doorstep fallback for an unresolved slug");
 
+console.log("\n--- the no-minimum promise is per bank, not per locker ---\n");
+// waive_minimum is a column, not a constant. A lobby bank in a condo the
+// owner has an arrangement with waives the $40 floor; a bank in a mall or a
+// shop front may well not, and nobody has decided yet (owner, 24 Dec 2026 --
+// the retail hosts are still being negotiated).
+//
+// So the promise has to follow the bank. The failure this guards against is
+// subtle and expensive in the other direction from the one above: a page that
+// promises "no minimum order" on the strength of ?locker= being present, at a
+// bank where the owner never agreed to it. She reads the promise, sends one
+// shirt, and either he eats the difference or she is billed $40 after being
+// told she would not be. Both are worse than never making the promise.
+const book = readFileSync(new URL("../app/book/page.tsx", import.meta.url), "utf8");
+const slugRoute = readFileSync(new URL("../app/api/lockers/[slug]/route.ts", import.meta.url), "utf8");
+const sitePage = readFileSync(new URL("../app/lockers/[slug]/page.tsx", import.meta.url), "utf8");
+const modal = readFileSync(new URL("../components/LockerNoMinimumModal.tsx", import.meta.url), "utf8");
+
+check("the bank's own answer reaches the browser",
+  /noMinimum:\s*site\.waive_minimum/.test(slugRoute),
+  "/api/lockers/[slug] returns noMinimum from waive_minimum");
+
+check("the booking form stores what the bank said",
+  /setLockerNoMinimum\(site\.noMinimum !== false\)/.test(book),
+  "book/page.tsx reads noMinimum off the API response");
+
+// `!== false` rather than `=== true`: on first paint the answer has not
+// arrived yet, and a $40 floor that appears and then vanishes is worse than
+// one that was never shown. Null means "not yet", only an explicit false
+// turns the minimum back on.
+check("an unknown answer is optimistic, an explicit no is honoured",
+  /const lockerWaivesMinimum = isLockerBooking && lockerNoMinimum !== false;/.test(book),
+  "lockerWaivesMinimum = isLockerBooking && lockerNoMinimum !== false");
+
+// Every price that could be waived must be waived on the per-site flag. If
+// any of these reverts to isLockerBooking, pricing silently detaches from
+// what the bank actually agreed to.
+const waiveArgs = [...book.matchAll(/waiveMinimum[:=]\s*\{?([A-Za-z]+)/g)].map(m => m[1]);
+check("every price is waived on the per-site flag",
+  waiveArgs.length > 0 && waiveArgs.every(a => a === "lockerWaivesMinimum"),
+  waiveArgs.length ? `${waiveArgs.length} call site(s): ${[...new Set(waiveArgs)].join(", ")}` : "NONE FOUND");
+
+// And so must every sentence that makes the promise in words. A price that is
+// right under copy that is wrong still gets the complaint.
+const promises = [...book.matchAll(/\{\s*(lockerSite|isLockerBooking|lockerWaivesMinimum|issuedLocker)\b[^}]{0,400}?No minimum/gs)]
+  .map(m => m[1]);
+check("every no-minimum sentence is gated on the per-site flag",
+  promises.length > 0 && promises.every(g => g === "lockerWaivesMinimum" || g === "issuedLocker"),
+  promises.length ? `${promises.length} sentence(s), gated on: ${[...new Set(promises)].join(", ")}` : "NONE FOUND");
+
+check("the confirmation screen does not promise it on the slug alone",
+  /issuedLocker\s*\n?\s*\?\s*lockerWaivesMinimum/.test(book),
+  "the issued-locker line checks lockerWaivesMinimum before claiming no minimum");
+
+check("the popup only fires where the minimum is actually waived",
+  /\{lockerWaivesMinimum && lockerSite && <LockerNoMinimumModal/.test(book) &&
+  /\{site\.waive_minimum && <LockerNoMinimumModal/.test(sitePage),
+  "gated on lockerWaivesMinimum (/book) and site.waive_minimum (/lockers/[slug])");
+
+check("the popup is shown once across both pages",
+  /starex\.locker\.no-minimum\.seen/.test(modal) &&
+  (modal.match(/sessionStorage/g) ?? []).length >= 2,
+  "one shared sessionStorage key, read and written");
+
+check("the popup never blocks the page",
+  /Escape/.test(modal) && /onClick=\{dismiss\}/.test(modal) && /aria-modal/.test(modal),
+  "escape key, backdrop click, labelled dialog");
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll locker pricing checks passed.");
 process.exit(fails ? 1 : 0);

@@ -111,10 +111,38 @@ export type LockerSiteSummary = Pick<LockerSite, "slug" | "building" | "address"
  */
 export const LOCKER_NOTE_MARKER = "[LOCKER]";
 
-/** The note that travels with the order, read by staff and by the drawer. */
-export function lockerNote(site: LockerSiteSummary, suite: string): string {
+/**
+ * The note that travels with the order, read by staff and by the drawer.
+ *
+ * WHY waiveMinimum IS A PARAMETER AND NOT ASSUMED
+ *
+ * `waive_minimum` is a column on the bank, not a property of lockers. The
+ * owner has agreed to drop the floor in the residential lobbies; the mall and
+ * shop-front hosts are still being negotiated (24 Dec 2026) and a bank there
+ * may keep it.
+ *
+ * The marker is the *only* thing that makes the weigh-in drawer drop the
+ * floor, so it is written only where the floor is actually meant to be
+ * dropped. A bank that keeps its minimum gets a note that names the bank in
+ * words and no marker -- which reads as a locker order to a human and prices
+ * as an ordinary one, which is correct. It is not a loss of information
+ * either way: `orders.locker_site_id` is set server-side on every locker
+ * booking and is the thing a human cannot edit away.
+ *
+ * No dollar figure is written here on purpose. A second hand-typed copy of
+ * the minimum is how this site has gone stale before, and this file is a leaf
+ * module that deliberately imports nothing.
+ */
+export function lockerNote(
+  site: LockerSiteSummary,
+  suite: string,
+  opts: { waiveMinimum?: boolean } = {},
+): string {
   const unit = suite.trim();
-  return `${LOCKER_NOTE_MARKER} ${site.building}${unit ? `, Suite ${unit}` : ""} \u2014 locker bank in the lobby. No minimum order on locker bookings.`;
+  const where = `${site.building}${unit ? `, Suite ${unit}` : ""} \u2014 locker bank in the lobby.`;
+  return opts.waiveMinimum === false
+    ? `Locker drop-off \u2014 ${where} The usual minimum order still applies at this bank.`
+    : `${LOCKER_NOTE_MARKER} ${where} No minimum order on locker bookings.`;
 }
 
 /**

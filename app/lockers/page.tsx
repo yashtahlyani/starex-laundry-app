@@ -66,6 +66,20 @@ export default async function LockersPage() {
     return acc;
   }, {});
 
+  /**
+   * Whether the directory may make the no-minimum promise for all of them.
+   *
+   * waive_minimum is per bank. The residential lobbies waive the $40 floor;
+   * whether the mall and shop-front hosts will is still open (24 Dec 2026).
+   * A heading that speaks for every bank on the page can only promise what
+   * every bank on the page honours, so one bank keeping the minimum softens
+   * the sentence to "at most locations" rather than making it a lie. Each
+   * building's own card states its own position exactly, further down.
+   */
+  const listed = [...sites.map(s => s.site), ...comingSoon];
+  const everyBankWaives = listed.length > 0 && listed.every(s => s.waive_minimum !== false);
+  const someBankWaives = listed.some(s => s.waive_minimum !== false);
+
   return (
     <div style={{ paddingTop: NAV_H, background: "#FFFFFF", minHeight: "70vh" }}>
       {/* Staff-only. A customer with no live bank sees the empty directory,
@@ -99,7 +113,14 @@ export default async function LockersPage() {
           }}>
             No waiting in for a driver. Leave your bag in the locker bank in your lobby,
             and collect it from the same door when it comes back clean.
-            <strong style={{ color: "#111" }}> No minimum order</strong> — even one shirt is fine.
+            {someBankWaives && (
+              <>
+                <strong style={{ color: "#111" }}>
+                  {" "}No minimum order{everyBankWaives ? "" : " at most locations"}
+                </strong>
+                {everyBankWaives ? " — even one shirt is fine." : " — even one shirt is fine. Each building says which below."}
+              </>
+            )}
           </p>
         </div>
       </section>

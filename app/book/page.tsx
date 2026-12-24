@@ -25,6 +25,7 @@ import BookHeadline from "@/components/BookHeadline";
 import ItemPicker from "@/components/ItemPicker";
 import WeightPicker from "@/components/WeightPicker";
 import LockerProofUpload from "@/components/LockerProofUpload";
+import LockerNoMinimumModal from "@/components/LockerNoMinimumModal";
 
 const ease = [0.25, 0.4, 0.25, 1] as const;
 
@@ -138,7 +139,24 @@ function BookPageInner() {
   const lockerSlug = (searchParams.get("locker") ?? "").trim().toLowerCase() || null;
   const [lockerSite, setLockerSite] = useState<LockerSite | null>(null);
   const [lockerRejected, setLockerRejected] = useState(false);
+  /**
+   * Whether THIS bank waives the $40 floor. Null until the fetch lands.
+   *
+   * The waiver is per site, not a property of lockers in general: it was
+   * promised to residents of buildings whose managers approved the bank, and
+   * a retail host is a separate deal that has not necessarily been given the
+   * same terms. Until now the form waived the minimum on the slug alone,
+   * which would have quoted a store's customers a price the shop had not
+   * agreed to honour.
+   *
+   * Read as `!== false` everywhere, so the optimistic no-minimum pricing on
+   * first paint is unchanged -- nobody watches a $40 floor appear and then
+   * vanish -- and the only thing that turns it back on is the server saying
+   * so explicitly.
+   */
+  const [lockerNoMinimum, setLockerNoMinimum] = useState<boolean | null>(null);
   const isLockerBooking = !!lockerSlug && !lockerRejected;
+  const lockerWaivesMinimum = isLockerBooking && lockerNoMinimum !== false;
 
   useEffect(() => {
     if (!lockerSlug) return;
@@ -154,6 +172,7 @@ function BookPageInner() {
           compartments: site.total ?? 0,
           active: true,
         });
+        setLockerNoMinimum(site.noMinimum !== false);
       })
       .catch(() => { if (live) setLockerRejected(true); });
     return () => { live = false; };
@@ -201,7 +220,7 @@ function BookPageInner() {
   const stepIndex = Math.min(step, stepIds.length - 1);
   const current = stepIds[stepIndex];
 
-  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo, waiveMinimum: isLockerBooking });
+  const estimate = buildEstimate({ serviceId: form.service, selection, weightLbs, isCombo, waiveMinimum: lockerWaivesMinimum });
   // The same basket priced without the combo, so the flow can admit when the
   // combo it is pushing would actually cost more (small baskets: the flat $50
   // sits above the $40 minimum).
@@ -346,10 +365,17 @@ function BookPageInner() {
       // staff at weigh-in not to apply the $40 floor, and a note that gets
       // truncated or skim-read must not lose it. See lib/lockers.ts.
       const combinedNotes = [
-        lockerSite ? lockerNote(lockerSite, form.address) : "",
+        lockerSite ? lockerNote(lockerSite, form.address, { waiveMinimum: lockerWaivesMinimum }) : "",
         // Belt and braces: if the building never resolved we still say so, so
         // staff are not left guessing why a suite number is the address.
-        isLockerBooking && !lockerSite ? `[LOCKER] slug ${lockerSlug} — building not resolved at booking time.` : "",
+        //
+        // Deliberately WITHOUT the marker. The marker is what makes the
+        // weigh-in drawer drop the $40 floor, and a slug that did not resolve
+        // is exactly the case where nobody has established that any bank
+        // agreed to drop it -- a forged ?locker= in the URL would otherwise
+        // write its own discount into the notes. The submit guard above makes
+        // this unreachable today; it stays harmless if that guard ever moves.
+        isLockerBooking && !lockerSite ? `Locker slug ${lockerSlug} — building not resolved at booking time; price as a normal order.` : "",
         sizeNote,
         isCombo ? comboNote : "",
         form.notes.trim(),
@@ -595,7 +621,9 @@ function BookPageInner() {
             {isCombo
               ? `Bring your ${DRY_CLEAN_COMBO.pieceCount} pieces — flat $${DRY_CLEAN_COMBO.priceCad}, confirmed at pickup.`
               : issuedLocker
-                ? "No minimum order. Final price is confirmed once we weigh your laundry."
+                ? lockerWaivesMinimum
+                  ? "No minimum order. Final price is confirmed once we weigh your laundry."
+                  : "Final price is confirmed once we weigh your laundry."
                 : "Final price is confirmed after we weigh your laundry at pickup."}
           </p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
@@ -611,6 +639,14 @@ function BookPageInner() {
 
   return (
     <div>
+      {/* The no-minimum popup. Waits for the building to resolve rather than
+          firing on the slug alone: it names the building, and a forged or
+          stale slug would otherwise pop up a promise about a bank that does
+          not exist. The site's own waiver flag decides -- a retail host has
+          not necessarily been given the deal the building managers were.
+          One sessionStorage key is shared with the building page, so arriving
+          here from the QR code does not show it a second time. */}
+      {lockerWaivesMinimum && lockerSite && <LockerNoMinimumModal building={lockerSite.building} />}
 
       {/* Progress bar strip */}
       <div style={{ background: "var(--brand)", paddingTop: 0, paddingBottom: 0 }}>
@@ -645,8 +681,9 @@ function BookPageInner() {
                 Locker booking &mdash; {lockerSite.building}
               </p>
               <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.82rem", color: "#166534", margin: "4px 0 0", lineHeight: 1.55 }}>
-                <strong>No minimum order</strong> &mdash; even one shirt is fine. Leave your bag in the locker
-                any time; we collect from the bank in your lobby, so you do not need to be home.
+                {lockerWaivesMinimum && <><strong>No minimum order</strong> &mdash; even one shirt is fine.{" "}</>}
+                Leave your bag in the locker any time; we collect from the bank in your lobby, so you do not
+                need to be home.
               </p>
             </div>
           </div>
@@ -740,7 +777,7 @@ function BookPageInner() {
                 </p>
 
                 {isPerLbService(form.service) ? (
-                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} waiveMinimum={isLockerBooking} />
+                  <WeightPicker serviceId={form.service} weightLbs={weightLbs} onChange={setWeightLbs} waiveMinimum={lockerWaivesMinimum} />
                 ) : (
                   <ItemPicker serviceId={form.service} selection={selection} onChange={setSelection} />
                 )}
@@ -779,7 +816,7 @@ function BookPageInner() {
                 )}
 
                 {!isCombo && form.service === "dry-clean" && !estimate.isEmpty && (() => {
-                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true, waiveMinimum: isLockerBooking });
+                  const withCombo = buildEstimate({ serviceId: form.service, selection, isCombo: true, waiveMinimum: lockerWaivesMinimum });
                   const saving = estimate.total - withCombo.total;
                   if (saving <= 0.01) return null;
                   return (
@@ -1051,7 +1088,7 @@ function BookPageInner() {
 
                 <p style={{ color: "#8C8C8C", fontSize: "0.8125rem", marginBottom: 16, fontFamily: "Kodchasan, sans-serif" }}>
                   Prices shown {HST_LABEL}.{" "}
-                  {lockerSite
+                  {lockerWaivesMinimum
                     ? <>No minimum order on locker bookings &mdash; even one shirt is fine. Pickup &amp; delivery included.{" "}</>
                     : <>${MINIMUM_ORDER.standardCad} minimum order value before HST applies
                         (${MINIMUM_ORDER.detailingCad} for Car &amp; Sofa Detailing). Free pickup &amp; delivery included.{" "}</>}
@@ -1262,7 +1299,7 @@ function BookPageInner() {
               </div>
               <div style={{ marginTop: 20, background: "#F2F2F2", borderRadius: 10, padding: "11px 14px" }}>
                 <p style={{ color: "#B30F14", fontSize: "0.8125rem", fontWeight: 700, fontFamily: "Kodchasan, sans-serif" }}>
-                  {lockerSite
+                  {lockerWaivesMinimum
                     ? "No minimum order — locker booking"
                     : isCombo
                       ? `${DRY_CLEAN_COMBO.tagline} combo — minimum order already met`
@@ -1304,7 +1341,7 @@ function BookPageInner() {
                 })}
                 <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.7rem", color: "#8C8C8C" }}>
                   Prices shown {HST_LABEL}.{" "}
-                  {lockerSite
+                  {lockerWaivesMinimum
                     ? "No minimum order on locker bookings."
                     : `$${MINIMUM_ORDER.standardCad} minimum order value before HST applies.`}{" "}
                   Free pickup &amp; delivery included.

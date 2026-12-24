@@ -8,6 +8,7 @@ import { getAdminUser } from "@/lib/adminAuth";
 import type { LockerSiteRow } from "@/lib/repositories/locker.repository";
 import { PHONE, PHONE_HREF, MINIMUM_ORDER } from "@/lib/pricing";
 import { describeLockerHours, isLockerOpenNow } from "@/lib/lockers";
+import LockerNoMinimumModal from "@/components/LockerNoMinimumModal";
 
 /**
  * One locker bank — the page a resident lands on from the QR code on the sign.
@@ -60,7 +61,12 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   const { site } = found;
   return {
     title: `Laundry Locker — ${site.building}`,
-    description: `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. No minimum order, free pickup and delivery, and the same code opens your door when it comes back clean.`,
+    // The no-minimum clause follows this bank's own waive_minimum. A search
+    // result is a promise too, and it is the one a resident sees before any
+    // of the page's own wording.
+    description: site.waive_minimum
+      ? `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. No minimum order, free pickup and delivery, and the same code opens your door when it comes back clean.`
+      : `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. Free pickup and delivery, and the same code opens your door when it comes back clean.`,
     alternates: { canonical: `/lockers/${site.slug}` },
   };
 }
@@ -75,6 +81,13 @@ export default async function LockerSitePage({ params }: { params: { slug: strin
 
   return (
     <div style={{ paddingTop: NAV_H, background: "#FFFFFF", minHeight: "70vh" }}>
+      {/* The no-minimum popup, on the page the QR code lands on. Only where
+          the waiver actually applies: it was promised to residents of
+          buildings whose managers approved the bank, and a retail host has
+          not necessarily been given the same deal, so this reads the site's
+          own flag rather than assuming. */}
+      {site.waive_minimum && <LockerNoMinimumModal building={site.building} />}
+
       {/* Staff-only. A customer never reaches this page while the bank is
           inactive - load() returns null for them and the route 404s. */}
       {preview && (

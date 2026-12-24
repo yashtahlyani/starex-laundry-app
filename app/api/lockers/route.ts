@@ -72,6 +72,10 @@ export async function GET() {
         building: site.building,
         city: site.city,
         kind: site.kind,
+        // Needed even before the bank opens: the homepage and the directory
+        // only promise "no minimum order" when every bank they are listing
+        // actually waives it, coming-soon ones included.
+        noMinimum: site.waive_minimum,
         hours: describeLockerHours(site),
         expectedLiveOn: site.expected_live_on,
       })),

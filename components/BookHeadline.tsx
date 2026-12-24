@@ -28,7 +28,11 @@ import { MINIMUM_ORDER } from "@/lib/pricing";
  * A little pop-in, in exchange for text that cannot be wrong.
  */
 export default function BookHeadline() {
-  const [site, setSite] = useState<{ building: string } | null>(null);
+  // noMinimum comes from the bank's own waive_minimum column, not from the
+  // fact that a locker slug resolved. The owner has agreed to waive the floor
+  // in the residential buildings; the retail and mall hosts are still being
+  // negotiated (24 Dec 2026), so a bank can legitimately keep it.
+  const [site, setSite] = useState<{ building: string; noMinimum: boolean } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -47,7 +51,11 @@ export default function BookHeadline() {
     // direction to fail: it states a minimum that does apply.
     fetch(`/api/lockers/${encodeURIComponent(slug.trim().toLowerCase())}`)
       .then(r => (r.ok ? r.json() : null))
-      .then(data => { if (live && data?.building) setSite({ building: data.building }); })
+      .then(data => {
+        if (live && data?.building) {
+          setSite({ building: data.building, noMinimum: data.noMinimum !== false });
+        }
+      })
       .catch(() => { /* ordinary sentence stands */ });
 
     return () => { live = false; };
@@ -65,7 +73,9 @@ export default function BookHeadline() {
     return (
       <p style={style}>
         Collected from the locker bank at <strong style={{ color: "#161616" }}>{site.building}</strong> —{" "}
-        <strong style={{ color: "#161616" }}>no minimum order</strong>, even one shirt.
+        {site.noMinimum
+          ? <><strong style={{ color: "#161616" }}>no minimum order</strong>, even one shirt.</>
+          : <>free pickup &amp; delivery on orders of ${MINIMUM_ORDER.standardCad} or more.</>}
       </p>
     );
   }

@@ -37,9 +37,11 @@ type SiteSummary = {
   hours: string | null;
   /** null when the hours are unknown — then nothing is claimed either way. */
   openNow: boolean | null;
+  /** This bank's own waive_minimum. Residential banks waive the $40 floor. */
+  noMinimum?: boolean;
 };
 
-type ComingSoonSummary = { building: string; city: string };
+type ComingSoonSummary = { building: string; city: string; noMinimum?: boolean };
 
 export default function LockerEntry() {
   const [sites, setSites] = useState<SiteSummary[] | null>(null);
@@ -87,6 +89,25 @@ export default function LockerEntry() {
   // "whenever it suits you" above a list of banks that all shut at eight is
   // the mall problem on the most-read page on the site.
   const openSites = sites.filter(s => s.openNow !== false);
+
+  /**
+   * Whether this card may promise "no minimum order" without qualification.
+   *
+   * The homepage speaks for every bank at once, so the promise is only safe
+   * when every bank it is speaking for keeps it. The owner has agreed to
+   * waive the $40 floor in the residential lobbies; the mall and shop-front
+   * hosts are still being negotiated (24 Dec 2026) and a bank there may well
+   * keep the minimum. One such bank in the list and the blanket sentence
+   * becomes false for the resident it happens to apply to.
+   *
+   * `!== false` so a bank from an API that predates the field is read as
+   * waiving, which matches every bank live today. The honest middle ground is
+   * "at most of our locations" -- not a retreat to silence, because the whole
+   * reason the popup exists is that this is the strongest thing we can say.
+   */
+  const banksSpokenFor = teaser ? comingSoon : sites;
+  const everyBankWaives = banksSpokenFor.every(s => s.noMinimum !== false);
+  const someBankWaives = banksSpokenFor.some(s => s.noMinimum !== false);
 
   return (
     // Top padding, not bottom: it separates the card from the stats band
@@ -146,15 +167,21 @@ export default function LockerEntry() {
                 <>
                   We&rsquo;re fitting Starex locker banks in lobbies and partner stores
                   across {cities.join(" & ")}. Drop your bag in whenever it suits you,
-                  collect it clean from the same bank, and{" "}
-                  <strong style={{ color: "#111" }}>no minimum order</strong>.
+                  collect it clean from the same bank
+                  {someBankWaives && <>, and{" "}
+                    <strong style={{ color: "#111" }}>
+                      no minimum order{everyBankWaives ? "" : " at most locations"}
+                    </strong></>}.
                 </>
               ) : (
                 <>
                   There&rsquo;s a Starex locker bank in your lobby. Book in a minute, get a
                   door number and a code, and leave your bag whenever it suits you &mdash;
-                  no waiting in for a driver, and{" "}
-                  <strong style={{ color: "#111" }}>no minimum order</strong>.
+                  no waiting in for a driver
+                  {someBankWaives && <>, and{" "}
+                    <strong style={{ color: "#111" }}>
+                      no minimum order{everyBankWaives ? "" : " at most locations"}
+                    </strong></>}.
                 </>
               )}
             </p>
