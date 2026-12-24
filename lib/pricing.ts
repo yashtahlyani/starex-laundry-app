@@ -165,65 +165,17 @@ export type CatalogTab = {
   note?: string;
 };
 
-export const CATALOG: CatalogTab[] = [
-  {
-    id: "ironing",
-    label: "Ironing",
-    blurb: "Crisp, professional pressing. 24–48h turnaround · priced per item.",
-    // Per client 2026-11-18. The fallback matters as much as the prices: it
-    // means an unlisted garment has an answer instead of a phone call.
-    note: "If the ironing price for your garment isn't listed here, it's charged at 50% of the dry cleaning price for that item.",
-    sections: [
-      {
-        title: "Iron Prices",
-        items: [
-          { name: "Baby Clothes / Pillow Case", price: 1.99 },
-          { name: "T-Shirt / Shorts / Skirts", price: 2.99 },
-          { name: "Jeans / Pants", price: 3.49 },
-          { name: "Shirt / Blouse", price: 3.99 },
-          { name: "Simple Dress", price: 5.99 },
-          { name: "Long Maxi / Pleated Skirt / Dress", price: 7.99 },
-          { name: "Table Cloth / Bedsheet", price: 7.99 },
-          // Coat/jacket shares the saree rate, on the client's instruction
-          // ("you can add this item with saree, same rate") — one line rather
-          // than two identical ones.
-          { name: "Saree / Coat / Jacket / Complex Fancy Dress", price: 9.99 },
-          { name: "Curtain / Drapery (per panel)", price: 9.99 },
-          { name: "Punjabi / Ladies Suit (2 or 3 Pcs)", price: 14.99 },
-          { name: "Lehenga", price: 69.99 },
-          { name: "Wedding Dress", price: 129.99 },
-        ],
-      },
-    ],
-  },
-  {
-    id: "wash-prefs",
-    label: "Wash Preferences",
-    // The rate was typed in here as $2.29 and had drifted from the real
-    // Wash & Fold price (the owner spotted it, 2026-11-23). Built from PLANS
-    // now, so a price change cannot leave this line behind again.
-    blurb: `Customize how your laundry is washed. Added on top of the $${WASH_FOLD_RATE}/lb base rate.`,
-    sections: [
-      {
-        title: "Wash Preferences",
-        items: [
-          { name: "Fabric Softener / Hot Wash", price: 2.99 },
-          { name: "Hand Wash / Separate", price: 4.99 },
-          { name: "Pet Hair Removal", price: 7.99 },
-          { name: "Extra Care / Delicates", price: 7.99 },
-          { name: "Bleach", price: 2.99 },
-        ],
-      },
-      {
-        title: "Special Care",
-        items: [
-          { name: "Folding Only", price: 9.99 },
-          { name: "Stain Treatment", price: 9.99 },
-        ],
-      },
-    ],
-  },
-  {
+/**
+ * The dry cleaning list, lifted out of CATALOG so the ironing tab can be
+ * derived from it.
+ *
+ * Owner, 24 Dec 2026: "ironing is 50% of dry cleaning for all ... if there's
+ * anything not in ironing add it using the reference of dry clean." That rule
+ * was already printed under the ironing prices as a fallback for unlisted
+ * garments; it is now how every ironing price is produced, so the two lists
+ * cannot disagree and nothing can be missing from one of them.
+ */
+const DRY_CLEAN_TAB: CatalogTab = {
     id: "dry-clean",
     label: "Dry Cleaning & Household",
     blurb: "Dry cleaning & premium laundry for suits, dresses, delicates, bedding and household items. Priced per item.",
@@ -336,7 +288,167 @@ export const CATALOG: CatalogTab[] = [
         ],
       },
     ],
+  };
+
+// ── Ironing, derived ────────────────────────────────────────────────────────
+
+/** "Ironing is 50% of dry cleaning for all" — the owner, 24 Dec 2026. */
+export const IRONING_RATE_OF_DRY_CLEAN = 0.5;
+
+/**
+ * Half a dry cleaning price, snapped to the shop's price endings.
+ *
+ * Every dry cleaning price ends in .99, so half of one always lands on a
+ * half-cent — $4.99 becomes $2.495 — and a raw figure like that on a price
+ * list looks like a mistake. This snaps DOWN to the next x.49 or x.99, which
+ * are the only endings the rest of the list uses.
+ *
+ * Down, not to-nearest, on purpose. The page tells the customer ironing is
+ * half the dry cleaning price; rounding up would make that sentence false by
+ * a cent on every line, and a stated rule the prices quietly break is worse
+ * than the half cent is worth.
+ */
+export function ironingPriceFrom(dryCleanPrice: number): number {
+  const half = dryCleanPrice * IRONING_RATE_OF_DRY_CLEAN;
+  // +0.01 so a value already sitting on x.49/x.99 stays there; the epsilon
+  // keeps binary floats from dropping a whole step at exact boundaries.
+  const steps = Math.floor((half + 0.01 + 1e-9) / 0.5);
+  return Math.max(0.49, round2(steps * 0.5 - 0.01));
+}
+
+/**
+ * Dry cleaning lines that are not an ironing service.
+ *
+ * "50% of dry cleaning for all" is a pricing rule, not a promise to press a
+ * carpet. Listing a price for one would take a booking we cannot fulfil, and
+ * the customer finds out when the order comes back untouched.
+ *
+ * Leather is here because ironing leather ruins it, and a parka or a duvet is
+ * filled, not pressed. Everything else that can meet an iron is in.
+ */
+export const NOT_IRONABLE: readonly string[] = [
+  "Leather Jacket",
+  "Parka / Canada Goose Style Jacket",
+  "Pillow",
+  "Bed Spread",
+  "King / Double Blanket",
+  "Queen Blanket",
+  "Single Blanket",
+  "King Duvet / Comforter / Quilt",
+  "Queen Duvet / Comforter / Quilt",
+  "Single Duvet / Comforter / Quilt",
+  "Feather Duvet / Comforter / Blanket",
+  "Sleeping Bag",
+  "Small Rug",
+  "Big Rug",
+  "Shoes",
+  "Carpet",
+];
+
+const NOT_IRONABLE_SET = new Set(NOT_IRONABLE);
+
+/**
+ * How the ironing tab is laid out, and which dry cleaning sections feed it.
+ *
+ * Explicit rather than a straight mirror: dropping the unironable items
+ * leaves "Bedding" holding a single bed sheet and "Curtains, Drapery &
+ * Household" holding a single curtain, and two one-line sections read as a
+ * list that is missing something. They are merged under "Household" instead.
+ *
+ * `extra` is for garments that have no dry cleaning counterpart at all. Baby
+ * clothes and pillow cases are only ever pressed, never dry cleaned, so there
+ * is nothing to take half of — the price is the owner's own.
+ */
+const IRONING_SECTIONS: { title: string; from: string[]; extra?: CatalogItem[] }[] = [
+  {
+    title: "Everyday & Formal Wear",
+    from: ["Everyday & Formal Wear"],
+    extra: [{ name: "Baby Clothes / Pillow Case", price: 1.99 }],
   },
+  { title: "Outerwear & Occasion", from: ["Outerwear & Occasion"] },
+  { title: "Household",            from: ["Bedding", "Curtains, Drapery & Household"] },
+  { title: "Special Care",         from: ["Special Care"] },
+];
+
+function buildIroningTab(): CatalogTab {
+  const sections: CatalogSection[] = [];
+
+  for (const spec of IRONING_SECTIONS) {
+    const items: CatalogItem[] = [];
+
+    for (const title of spec.from) {
+      const source = DRY_CLEAN_TAB.sections.find(s => s.title === title);
+      // A renamed dry cleaning section would silently empty a whole section
+      // of the ironing list. checkIroningCatalog() in
+      // scripts/check-ironing.mjs asserts every one of these resolves.
+      if (!source) continue;
+
+      for (const item of source.items) {
+        if (NOT_IRONABLE_SET.has(item.name)) continue;
+        items.push({
+          name: item.name,
+          price: ironingPriceFrom(item.price),
+          // "From" carries over: if the dry cleaning price can rise on
+          // inspection, so can half of it.
+          ...(item.from ? { from: true } : {}),
+          // A 2 Pcs Suit is still two garments to press.
+          ...(item.pieces ? { pieces: item.pieces } : {}),
+          // comboExcluded and bedding deliberately do NOT carry over. The
+          // 5-for-$50 combo is dry cleaning only, and nothing in this tab is
+          // eligible for it, so the flags would be noise at best and would
+          // misfire if the combo were ever offered on ironing.
+        });
+      }
+    }
+
+    if (spec.extra) items.push(...spec.extra);
+    if (items.length) sections.push({ title: spec.title, items });
+  }
+
+  return {
+    id: "ironing",
+    label: "Ironing",
+    blurb: "Crisp, professional pressing. 24\u201348h turnaround \u00b7 priced per item.",
+    // The rule, stated rather than implied. It used to be a footnote about
+    // garments that were not listed; now it is how every price above it was
+    // worked out, which is both simpler to say and impossible to get wrong.
+    note: "Ironing is half the dry cleaning price for the same garment. If something you need pressed isn't listed here, call us \u2014 the same half-price rule applies.",
+    sections,
+  };
+}
+
+const IRONING_TAB: CatalogTab = buildIroningTab();
+
+export const CATALOG: CatalogTab[] = [
+  IRONING_TAB,
+  {
+    id: "wash-prefs",
+    label: "Wash Preferences",
+    // The rate was typed in here as $2.29 and had drifted from the real
+    // Wash & Fold price (the owner spotted it, 2026-11-23). Built from PLANS
+    // now, so a price change cannot leave this line behind again.
+    blurb: `Customize how your laundry is washed. Added on top of the $${WASH_FOLD_RATE}/lb base rate.`,
+    sections: [
+      {
+        title: "Wash Preferences",
+        items: [
+          { name: "Fabric Softener / Hot Wash", price: 2.99 },
+          { name: "Hand Wash / Separate", price: 4.99 },
+          { name: "Pet Hair Removal", price: 7.99 },
+          { name: "Extra Care / Delicates", price: 7.99 },
+          { name: "Bleach", price: 2.99 },
+        ],
+      },
+      {
+        title: "Special Care",
+        items: [
+          { name: "Folding Only", price: 9.99 },
+          { name: "Stain Treatment", price: 9.99 },
+        ],
+      },
+    ],
+  },
+  DRY_CLEAN_TAB,
   {
     id: "detailing",
     label: "Car & Sofa Detailing",

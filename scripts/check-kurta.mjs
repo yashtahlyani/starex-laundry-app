@@ -11,7 +11,7 @@
 
 import {
   buildEstimate, lookupCatalogItem, itemKey, CATALOG, CATALOG_FOR_SERVICE,
-  EXPRESS_SURCHARGE_RATE, DRY_CLEAN_COMBO,
+  EXPRESS_SURCHARGE_RATE, DRY_CLEAN_COMBO, ironingPriceFrom,
 } from "../lib/pricing.ts";
 
 const K = name => itemKey("dry-clean", name);
@@ -67,13 +67,44 @@ for (const w of WANT) {
       : "NOT PRICED");
 }
 
-console.log("\n--- each garment appears exactly once ---\n");
+console.log("\n--- each garment is listed once per price list ---\n");
 // A duplicate entry is the specific failure the comment in pricing.ts warns
-// about: adding them "to same day as well" by hand would list them twice.
-const all = CATALOG.flatMap(t => t.sections.flatMap(s => s.items.map(i => i.name)));
+// about: adding them "to same day as well" by hand would list them twice,
+// and same-day prices off the dry-cleaning list.
+//
+// This used to assert "exactly once in the whole catalog". That stopped being
+// the right invariant on 24 Dec 2026, when the ironing list became a derived
+// mirror of the dry-cleaning one (ironing is half of dry cleaning for every
+// garment, per the owner) -- so every ironable garment now legitimately
+// appears in two tabs. What still must not happen is the same name twice
+// inside ONE list, and the only second home allowed is ironing, at half price.
 for (const w of WANT) {
-  const n = all.filter(x => x === w.name).length;
-  check(`${w.name} is listed once`, n === 1, `${n} occurrence(s) across the whole catalog`);
+  const perTab = CATALOG.map(t => ({
+    id: t.id,
+    hits: t.sections.flatMap(s => s.items).filter(i => i.name === w.name),
+  })).filter(t => t.hits.length > 0);
+
+  const twice = perTab.filter(t => t.hits.length > 1);
+  check(`${w.name} is listed once in each list that has it`,
+    twice.length === 0,
+    twice.length
+      ? `duplicated inside: ${twice.map(t => `${t.id} (${t.hits.length}x)`).join(", ")}`
+      : `in ${perTab.map(t => t.id).join(", ")}, once each`);
+
+  const unexpected = perTab.map(t => t.id).filter(id => id !== "dry-clean" && id !== "ironing");
+  check(`${w.name} lives only on the dry-cleaning and ironing lists`,
+    perTab.some(t => t.id === "dry-clean") && unexpected.length === 0,
+    unexpected.length ? `also in: ${unexpected.join(", ")}` : "dry-clean (+ ironing mirror)");
+
+  // If it is on the ironing list, it must be the derived half price. A
+  // hand-typed ironing line at the dry-cleaning price is the failure mode
+  // this catches.
+  const iron = perTab.find(t => t.id === "ironing")?.hits[0];
+  if (iron) {
+    check(`${w.name} irons at half the dry-cleaning price`,
+      near(iron.price, ironingPriceFrom(w.price)),
+      `${money(iron.price)} vs ${money(ironingPriceFrom(w.price))} derived from ${money(w.price)}`);
+  }
 }
 
 console.log("\n--- a single kurta is cheaper than the two-piece line ---\n");

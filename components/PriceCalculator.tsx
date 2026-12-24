@@ -45,10 +45,17 @@ const HOUSEHOLD_ITEMS = resolve([
   { tab: "dry-clean", name: "Queen Duvet / Comforter / Quilt" },
 ]);
 
+// The ironing tab is now derived from the dry cleaning list at half price
+// (24 Dec 2026), so these names are the dry cleaning ones. The three that
+// used to be here -- "T-Shirt / Shorts / Skirts", "Shirt / Blouse" and
+// "Saree / Complex Fancy Dress" -- no longer exist, and the last of those had
+// already been wrong for some time: resolve() drops a miss silently, so the
+// calculator had been quietly showing two ironing rows instead of three with
+// nothing anywhere to say so. scripts/check-ironing.mjs now fails on a miss.
 const IRONING_ITEMS = resolve([
-  { tab: "ironing", name: "T-Shirt / Shorts / Skirts" },
-  { tab: "ironing", name: "Shirt / Blouse" },
-  { tab: "ironing", name: "Saree / Complex Fancy Dress" },
+  { tab: "ironing", name: "Shirt / T-Shirt" },
+  { tab: "ironing", name: "Pant / Skirt / Bottom" },
+  { tab: "ironing", name: "Saree" },
 ]);
 
 // The by-weight services, also read from the catalog so Wash & Press can't go
