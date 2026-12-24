@@ -277,7 +277,15 @@ export default function Home() {
                   prominent button reads as a broken feature -- but /lockers
                   now always has something on it, and a button that appears
                   only after a fetch would shift the hero under the reader's
-                  cursor. */}
+                  cursor.
+
+                  Labelled "Locker Drop-Off", not "Schedule a Locker
+                  Drop-Off". The hero's text column is 548px and the longer
+                  label needs 569px beside the primary, so it wrapped and left
+                  Schedule Free Pickup alone on its own line. Sitting the two
+                  side by side is the point of the request -- the parallel is
+                  carried by the weight and position, which is what reads as
+                  "like Schedule a Pickup", not by repeating the verb. */}
               <a href="/lockers" style={{
                 display: "inline-flex", alignItems: "center", gap: 8,
                 fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9375rem",
@@ -285,7 +293,7 @@ export default function Home() {
                 border: "1.5px solid var(--brand)", textDecoration: "none",
                 background: "#FFFFFF",
               }}>
-                <Lock size={15} aria-hidden /> Schedule a Locker Drop-Off
+                <Lock size={15} aria-hidden /> Locker Drop-Off
               </a>
               <a href="/how-it-works" style={{
                 display: "inline-flex", alignItems: "center", gap: 8,
