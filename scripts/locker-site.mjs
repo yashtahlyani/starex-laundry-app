@@ -321,7 +321,180 @@ const commands = {
     console.log(`${updated.building} is off. Customers no longer see it; staff still can.`);
     console.log(`  Orders already in its lockers are untouched — check /admin/run.`);
   },
+
+  // ── install: the two steps that turn a lock into a door ──────────────────
+  //
+  // Split in two on purpose, because the hardware forces it.
+  //
+  //   1. `init`     fetches the keypad sequence and writes the timecode and
+  //                 random id onto the door. Free; utility plane.
+  //   2. `register` tells Codelocks the lock exists and stores the grant uuid
+  //                 it answers with. Free; utility plane. Idempotent.
+  //
+  // Step 1 must be TYPED AT THE LOCK PROMPTLY, because entering the sequence
+  // is what sets the lock's clock -- a sequence fetched the night before
+  // leaves the clock out by that much and every NetCode that lock ever
+  // receives is computed against the wrong time. And a lock accepts a
+  // sequence once; getting it wrong costs a factory reset. So the sequence is
+  // printed and nothing else happens until a human confirms they typed it.
+
+  async init() {
+    const slug = need("slug");
+    const label = need("door");
+    const { initSequence, LOCK_MODEL, LOCK_TIMEZONE, isConfigured } = await loadCodelocks();
+
+    if (!isConfigured()) {
+      console.error(
+        "CODELOCKS_API_KEY is not set, so there is no sequence to fetch.\n" +
+        "Stub mode cannot initialise a real lock -- the digits would open nothing.",
+      );
+      process.exit(1);
+    }
+
+    const [site] = await rest(`locker_sites?slug=eq.${encodeURIComponent(slug)}&select=id,building`);
+    if (!site) { console.error(`No bank with slug "${slug}".`); process.exit(1); }
+    const [door] = await rest(
+      `locker_compartments?site_id=eq.${site.id}&label=eq.${encodeURIComponent(label)}` +
+      `&select=id,label,dev_access_right_uuid,time_code,random_id`,
+    );
+    if (!door) { console.error(`${site.building} has no door labelled "${label}".`); process.exit(1); }
+    if (door.dev_access_right_uuid) {
+      console.error(
+        `${label} is already registered (${door.dev_access_right_uuid}).\n` +
+        "Re-initialising needs a factory reset on the lock itself first.",
+      );
+      process.exit(1);
+    }
+
+    const seq = await initSequence();
+    if (!seq.sequence || !seq.timeCode || !seq.randomId) {
+      console.error("Codelocks returned an incomplete init response; nothing was saved.");
+      process.exit(1);
+    }
+
+    await rest(`locker_compartments?id=eq.${door.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ time_code: seq.timeCode, random_id: seq.randomId }),
+    });
+
+    console.log(`\n  ${site.building} — door ${label}   (${LOCK_MODEL}, ${LOCK_TIMEZONE})\n`);
+    console.log(`  TYPE THIS AT THE LOCK NOW:\n`);
+    console.log(`      ${seq.sequence}\n`);
+    console.log(`  format    ${seq.format ?? "-"}`);
+    console.log(`  timecode  ${seq.timeCode}   random id  ${seq.randomId}`);
+    console.log(`  codes     ${seq.netCodeLength ?? "?"} digits, prefix ${seq.netCodePrefix ?? "none"}`);
+    console.log(`\n  Entering it sets the lock's clock, so do it now, not later.`);
+    console.log(`  The lock accepts a sequence ONCE.\n`);
+    console.log(`  Then:  node scripts/locker-site.mjs register --slug ${slug} --door ${label}\n`);
+  },
+
+  async register() {
+    const slug = need("slug");
+    const label = need("door");
+    const { registerLock, getDurations, isConfigured } = await loadCodelocks();
+
+    if (!isConfigured()) {
+      console.error("CODELOCKS_API_KEY is not set.");
+      process.exit(1);
+    }
+
+    const [site] = await rest(
+      `locker_sites?slug=eq.${encodeURIComponent(slug)}&select=id,building,address,city`,
+    );
+    if (!site) { console.error(`No bank with slug "${slug}".`); process.exit(1); }
+    const [door] = await rest(
+      `locker_compartments?site_id=eq.${site.id}&label=eq.${encodeURIComponent(label)}` +
+      `&select=id,label,dev_access_right_uuid,time_code,random_id`,
+    );
+    if (!door) { console.error(`${site.building} has no door labelled "${label}".`); process.exit(1); }
+    if (!door.time_code || !door.random_id) {
+      console.error(
+        `${label} has no timecode yet. Run \`init\` first and type the sequence at the lock.`,
+      );
+      process.exit(1);
+    }
+
+    // Idempotent at Codelocks' end, so a re-run after a timeout returns the
+    // same grant rather than creating a second one.
+    const reg = await registerLock({
+      lockName: `${site.building} ${label}`,
+      lockLocation: `${site.address}, ${site.city}`,
+      timeCode: door.time_code,
+      numericId: door.random_id,
+    });
+
+    // Pick the duration now, while someone is standing at the lock and can
+    // read the answer, rather than discovering at 11pm on the first booking
+    // that this lock's catalogue is not what was assumed.
+    let durationId = null;
+    try {
+      const catalogue = await getDurations(reg.devAccessRightUuid);
+      const usable = catalogue.filter(d => d.multiUse && (d.hours ?? 0) >= 72);
+      durationId = (usable.sort((a, b) => (a.hours ?? 0) - (b.hours ?? 0))[0]
+        ?? catalogue.sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0))[0])?.id ?? null;
+      console.log(`\n  durations: ${catalogue.map(d => `${d.id}=${d.hours}h${d.multiUse ? "" : " (single)"}`).join(", ")}`);
+    } catch (err) {
+      console.log(`\n  (could not read the duration catalogue: ${err.message})`);
+    }
+
+    await rest(`locker_compartments?id=eq.${door.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        dev_access_right_uuid: reg.devAccessRightUuid,
+        ...(durationId ? { duration_id: durationId } : {}),
+      }),
+    });
+
+    console.log(`\n  ${site.building} — door ${label} is registered.`);
+    console.log(`  grant     ${reg.devAccessRightUuid}`);
+    console.log(`  status    ${reg.status ?? "?"}   model ${reg.model ?? "?"}`);
+    console.log(`  duration  ${durationId ?? "not set — the booking flow will choose each time"}`);
+    console.log(`\n  Test it before a customer does: generate a NetCode and check it opens the door.\n`);
+  },
+
+  /** Who the key belongs to, what it can reach, and what it costs. Free. */
+  async whoami() {
+    const { whoami, listDeveloperLocks, getBalance, ping, isConfigured } = await loadCodelocks();
+    console.log(`\n  service    ${(await ping()) ? "reachable" : "NOT REACHABLE"}`);
+    if (!isConfigured()) {
+      console.log(`  key        not set — everything runs on the stub\n`);
+      return;
+    }
+    const me = await whoami();
+    console.log(`  key        ${me.valid ? "valid" : "NOT VALID"} (${me.keyStatus ?? "?"})`);
+    console.log(`  org        ${me.orgName ?? "-"}`);
+    console.log(`  share key  ${me.shareKey ?? "none — POST /locks will refuse with C7201"}`);
+    const balance = await getBalance();
+    console.log(`  credits    ${balance ?? "unknown"}${balance != null && balance < 20 ? "  ** low **" : ""}`);
+    const locks = await listDeveloperLocks();
+    console.log(`  locks      ${locks.length}`);
+    for (const l of locks) {
+      console.log(`    ${l.canNetCode ? "ok " : "NO "} ${l.lockName} — ${l.model ?? "?"}, ${l.status ?? "?"}, [${l.permissions.join(", ")}]`);
+    }
+    console.log("");
+  },
 };
+
+/**
+ * The client is TypeScript, and this script is plain ESM run by node, so it
+ * can only be imported through tsx. Loaded lazily so that `list`, `add` and
+ * the rest keep working on a machine without it.
+ */
+async function loadCodelocks() {
+  for (const [k, v] of Object.entries(env)) {
+    if (process.env[k] === undefined) process.env[k] = v;
+  }
+  try {
+    return await import("../lib/codelocks.ts");
+  } catch (err) {
+    console.error(
+      "This command needs the TypeScript client, so run it through tsx:\n" +
+      `  npx tsx scripts/locker-site.mjs ${process.argv.slice(2).join(" ")}\n\n` +
+      `(${err.message})`,
+    );
+    process.exit(1);
+  }
+}
 
 const run = commands[command];
 if (!run) {
@@ -334,7 +507,12 @@ if (!run) {
     "  node scripts/locker-site.mjs hours      --slug <s> (--24h | --opens HH:MM --closes HH:MM | --hours-note <n>)\n" +
     "  node scripts/locker-site.mjs announce   --slug <s> [--expected YYYY-MM-DD] [--off]\n" +
     "  node scripts/locker-site.mjs activate   --slug <s>\n" +
-    "  node scripts/locker-site.mjs deactivate --slug <s>\n",
+    "  node scripts/locker-site.mjs deactivate --slug <s>\n" +
+    "\n" +
+    "  Installing a lock (needs CODELOCKS_API_KEY, run through tsx):\n" +
+    "  npx tsx scripts/locker-site.mjs whoami\n" +
+    "  npx tsx scripts/locker-site.mjs init     --slug <s> --door <label>   # prints the keypad sequence\n" +
+    "  npx tsx scripts/locker-site.mjs register --slug <s> --door <label>   # after typing it at the lock\n",
   );
   process.exit(command ? 1 : 0);
 }

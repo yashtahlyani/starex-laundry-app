@@ -8,6 +8,7 @@ import {
 } from "@/lib/repositories/locker.repository";
 import {
   issueNetCode, getDurations, isConfigured, CodelocksError,
+  startForRule, usableHours,
   type Duration, type NetCode,
 } from "@/lib/codelocks";
 import { encryptCode, decryptCode, codeLast2 } from "@/lib/lockerCrypto";
@@ -390,15 +391,18 @@ export class LockerService {
     if (!accessRight && isConfigured()) {
       throw new CodelocksError(
         `Compartment ${compartment.label} has no dev_access_right_uuid — it was marked live before the lock was initialised`,
-        "not_installed", 409,
+        null, 409, "not_installed",
       );
     }
 
     const duration = await this.pickDuration(compartment);
 
+    // The start has to satisfy the chosen duration's own rule, not a blanket
+    // round-to-the-hour: v4 rejects a violating start with C7121, and the
+    // longer durations this flow prefers are the StartOfDay ones.
     const netcode: NetCode = await issueNetCode({
       accessRightUuid: accessRight ?? `stub:${compartment.id}`,
-      start: new Date(),
+      start: startForRule(new Date(), duration.restrictedStartTime),
       durationId: duration.id,
       durationHours: duration.hours ?? WINDOW_HOURS,
     });
@@ -460,22 +464,34 @@ export class LockerService {
       // degrade to the best remaining option, not take the bank offline.
     }
 
-    const multiUse = catalogue.filter(d => d.multiUse);
-    if (!multiUse.length) {
+    // The API publishes no multi-use boolean -- only `mode.sub_mode` -- so
+    // this excludes the durations that NAME single use rather than requiring
+    // each one to prove it is multi-use. That direction is deliberate: the
+    // old code demanded proof, and against the real response shape no
+    // duration can supply it, so every locker booking in every building would
+    // have failed with "no multi-use duration" the hour the key went live.
+    // Excluding the named exceptions degrades to issuing a code; requiring
+    // proof degrades to issuing nothing.
+    const usable = catalogue.filter(d => d.multiUse && d.hours != null);
+    if (!usable.length) {
       throw new CodelocksError(
-        `No multi-use duration available for ${compartment.label} — a single-use code cannot both lock and reopen the door`,
-        "no_multi_use_duration", 409,
+        `No usable duration in the catalogue for ${compartment.label}`,
+        null, 409, "no_usable_duration",
       );
     }
 
-    // Shortest window that still covers the full cycle; longest available if
-    // none reaches it. Duration is free, so err long.
-    const longEnough = multiUse
-      .filter(d => (d.hours ?? 0) >= WINDOW_HOURS)
-      .sort((a, b) => (a.hours ?? 0) - (b.hours ?? 0));
-    if (longEnough.length) return longEnough[0];
+    const now = new Date();
 
-    return multiUse.sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0))[0];
+    // Judged on hours REMAINING from this moment, not nominal length. A
+    // 7-day StartOfDay duration asked for at 23:00 is a 6-day-1-hour window,
+    // and ranking it as seven days is how a code gets described to a customer
+    // as lasting longer than the lock will honour it.
+    const covering = usable
+      .filter(d => usableHours(now, d) >= WINDOW_HOURS)
+      .sort((a, b) => usableHours(now, a) - usableHours(now, b));
+    if (covering.length) return covering[0];
+
+    return usable.sort((a, b) => usableHours(now, b) - usableHours(now, a))[0];
   }
 
   // ── Resend — free, and the only safe way to re-show a code ────────────────

@@ -466,8 +466,14 @@ export async function POST(req: NextRequest) {
         // Staff need to see this on the order itself, not only in a log: this
         // is an order whose customer is expecting a locker and has not got one.
         try {
+          // The X-Request-Id is the only reference Codelocks Support can trace
+          // a NetCode request by, and it exists for exactly this conversation.
+          // Written onto the order because by the time anyone investigates,
+          // the log line is gone and the order is what they are looking at.
+          const ref = err?.requestId ? ` [req ${err.requestId}]` : "";
+          const codeRef = err?.code ? ` [${err.code}]` : "";
           await db.from("orders").update({
-            notes: [orderNotes, `LOCKER NOT ISSUED: ${err?.message ?? "unknown error"}`]
+            notes: [orderNotes, `LOCKER NOT ISSUED${codeRef}: ${err?.message ?? "unknown error"}${ref}`]
               .filter(Boolean).join(" — ").slice(0, 2000),
           }).eq("id", result.orderId);
         } catch { /* the message to the customer matters more than the note */ }
