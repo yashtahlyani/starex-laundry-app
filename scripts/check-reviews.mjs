@@ -115,5 +115,24 @@ check("an unhappy customer is offered the repair as well",
   /put it right/i.test(card),
   "a low rating leads with the fix, then still offers the review");
 
+console.log("\n--- and not marked up as search-result stars ---\n");
+
+const schema = readFileSync(new URL("../lib/schema.ts", import.meta.url), "utf8");
+
+// Google: "If the entity that's being reviewed controls the reviews about
+// itself, their pages that use LocalBusiness or any other type of
+// Organization structured data are ineligible for star review feature" --
+// and separately, "Don't rely on human editors to create, curate, or compile
+// ratings information for local businesses", which is what MANUAL_REVIEWS is.
+// Having real reviews on the page does NOT make this eligible, and the note
+// in schema.ts used to imply it did.
+check("no aggregateRating in the business markup",
+  !/aggregateRating:/.test(schema) && !/"aggregateRating"/.test(schema),
+  "reviews about us, on our site, are self-serving however genuine they are");
+
+check("the reason is recorded where someone would add it",
+  /self-serving/i.test(schema) && /review-snippet/.test(schema),
+  "with the link to Google's own wording, so it is not re-litigated from memory");
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll review checks passed.");
 process.exit(fails ? 1 : 0);

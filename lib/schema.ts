@@ -62,10 +62,27 @@ export const BUSINESS_JSON_LD = {
     geoMidpoint: { "@type": "GeoCoordinates", latitude: 43.6834, longitude: -79.7663 },
     geoRadius: "25000",
   },
-  // NOTE: no aggregateRating here on purpose. Marking up a star rating that
-  // isn't backed by real, on-page reviews violates Google's structured-data
-  // policy and can earn a manual penalty. Add it back only once real reviews
-  // exist on the page itself.
+  // NO aggregateRating, AND IT IS NOT COMING BACK. The note here used to say
+  // "add it back once real reviews exist on the page itself", which was an
+  // invitation to make a mistake -- fifteen real, verbatim, named reviews now
+  // render on the homepage, so by that reading the condition is met. It is
+  // not. Checked against Google's review-snippet documentation on
+  // 25 Dec 2026, which rules this out twice over:
+  //
+  //   "If the entity that's being reviewed controls the reviews about itself,
+  //    their pages that use LocalBusiness or any other type of Organization
+  //    structured data are ineligible for star review feature."
+  //
+  // and, separately, "Don't rely on human editors to create, curate, or
+  // compile ratings information for local businesses" -- which is exactly
+  // what MANUAL_REVIEWS is. Reviews on our own site about our own business
+  // are self-serving by definition, however genuine each one is, and the
+  // documentation names a Google Business reviews widget as its own example.
+  //
+  // So the stars in search results come from the Business Profile, which
+  // already earns them. Marking them up here buys nothing and risks a manual
+  // action on the one domain the business cannot afford to lose.
+  // https://developers.google.com/search/docs/appearance/structured-data/review-snippet#self-serving
   openingHoursSpecification: {
     "@type": "OpeningHoursSpecification",
     dayOfWeek: ALL_DAYS,
