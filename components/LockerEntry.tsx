@@ -205,8 +205,11 @@ export default function LockerEntry() {
                 color: "#777", margin: 0,
               }}>
                 {teaser ? (
+                  // "Being fitted" would overstate it while these are areas
+                  // rather than signed buildings. The count is still the real
+                  // number and still the concrete thing on the card.
                   <>
-                    {comingSoon.length} location{comingSoon.length === 1 ? "" : "s"} being fitted
+                    Coming soon to {comingSoon.length} area{comingSoon.length === 1 ? "" : "s"}
                     {" · "}
                     {cities.join(" & ")}
                   </>

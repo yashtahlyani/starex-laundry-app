@@ -333,8 +333,9 @@ function ComingSoon({ sites }: { sites: LockerSiteRow[] }) {
         fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
         color: "#666", margin: "0 0 16px",
       }}>
-        Lockers are being fitted at these locations. We&rsquo;ll switch each one on
-        here the day it&rsquo;s ready.
+        These are the areas we&rsquo;re putting locker banks in next. Each one
+        appears here, with its address and its opening hours, the day it&rsquo;s
+        ready to use.
       </p>
       <div style={{ display: "grid", gap: 10 }}>
         {sites.map(site => {
