@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, CheckCircle, Shield, Leaf, Clock, X, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle, Shield, Leaf, Clock, X, XCircle, Lock } from "lucide-react";
 import { HST_LABEL, DRY_CLEAN_COMBO } from "@/lib/pricing";
 import { BUSINESS_JSON_LD } from "@/lib/schema";
 import TrustBadge from "@/components/TrustBadge";
@@ -259,6 +259,33 @@ export default function Home() {
               style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
               <a href="/book" className="btn-primary" style={{ fontSize: "1rem", padding: "14px 34px" }}>
                 Schedule Free Pickup <ArrowRight size={16} />
+              </a>
+              {/* The second way in, not a footnote to the first.
+                  "In homepage, like Schedule a Pickup, like that in
+                  appropriate design -- Schedule a Locker Drop-Off" (owner,
+                  24 Dec 2026).
+
+                  Deliberately NOT the same red fill as Schedule Free Pickup:
+                  two identical primaries make a visitor choose before she
+                  knows the difference, and doorstep pickup is still the
+                  journey most people want. Red border and red text put it at
+                  the same level of importance without competing for the same
+                  click.
+
+                  Rendered unconditionally, unlike the card further down the
+                  page. That card hides itself because an empty list under a
+                  prominent button reads as a broken feature -- but /lockers
+                  now always has something on it, and a button that appears
+                  only after a fetch would shift the hero under the reader's
+                  cursor. */}
+              <a href="/lockers" style={{
+                display: "inline-flex", alignItems: "center", gap: 8,
+                fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9375rem",
+                color: "var(--brand)", padding: "13px 28px", borderRadius: 120,
+                border: "1.5px solid var(--brand)", textDecoration: "none",
+                background: "#FFFFFF",
+              }}>
+                <Lock size={15} aria-hidden /> Schedule a Locker Drop-Off
               </a>
               <a href="/how-it-works" style={{
                 display: "inline-flex", alignItems: "center", gap: 8,

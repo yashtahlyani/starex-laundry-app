@@ -249,6 +249,53 @@ export default async function LockersPage() {
             ))
           )}
 
+          {/* No bank is bookable yet, but areas are announced -- so the branch
+              above rendered an empty grid and the only thing after it was a
+              phone number. Somebody who has just pressed "Schedule a Locker
+              Drop-Off" in the hero arrives exactly here, and a dead end is a
+              lost order: she came ready to book.
+
+              This is NOT the empty state further up, which only fires when
+              there is nothing at all. It says plainly that no door is open
+              yet, and gives her the two things she can actually do today. */}
+          {sites.length === 0 && comingSoon.length > 0 && (
+            <div style={{
+              border: "1px solid #ECECEC", borderRadius: 16, padding: "32px 28px",
+              textAlign: "center", background: "#FAFAFA", marginBottom: 36,
+            }}>
+              <h2 style={{
+                fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "1.25rem",
+                margin: "0 0 10px", color: "#111",
+              }}>
+                No locker bank is open yet
+              </h2>
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "1rem", lineHeight: 1.7,
+                color: "#666", margin: "0 auto 20px", maxWidth: 520,
+              }}>
+                The first banks are being fitted now, in the areas below. Until yours
+                is live we&rsquo;ll still collect from your door &mdash; free pickup and
+                delivery across {SERVICE_AREA}, same cleaning, same prices.
+              </p>
+              <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+                <Link href="/book" style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9375rem",
+                  background: "var(--brand)", color: "#FFFFFF", padding: "12px 24px",
+                  borderRadius: 999, textDecoration: "none",
+                }}>
+                  Book a free doorstep pickup
+                </Link>
+                <Link href="/contact" style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.9375rem",
+                  border: "1.5px solid #DDD", color: "#111", padding: "12px 24px",
+                  borderRadius: 999, textDecoration: "none",
+                }}>
+                  Ask for a locker in my building
+                </Link>
+              </div>
+            </div>
+          )}
+
           {comingSoon.length > 0 && <ComingSoon sites={comingSoon} />}
 
           <p style={{

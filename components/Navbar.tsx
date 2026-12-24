@@ -18,8 +18,13 @@ import { DRY_CLEAN_COMBO } from "@/lib/pricing";
 // kind of question, and someone who has just read how the service works is
 // the person most likely to want the FAQ next — which is the same reason the
 // homepage FAQ block sits where it does.
+// Lockers sits next to Services because it is a way of using the service, not
+// a page about the company -- and because until 24 Dec 2026 the only route to
+// it was a card two screens down the homepage, which is to say no route at
+// all for anyone who did not scroll.
 const links = [
   { href: "/services",     label: "Services" },
+  { href: "/lockers",      label: "Lockers" },
   { href: "/pricing",      label: "Pricing" },
   { href: "/offer",        label: "Offer" },
   { href: "/how-it-works", label: "How It Works" },
