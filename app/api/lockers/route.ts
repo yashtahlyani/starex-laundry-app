@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { LockerService } from "@/lib/services/locker.service";
 import { getAdminUser } from "@/lib/adminAuth";
+import { describeLockerHours, isLockerOpenNow } from "@/lib/lockers";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,24 @@ export async function GET() {
       preview = availability.length > 0;
     }
 
+    // Banks the owner wants listed as coming soon. Served alongside the live
+    // ones rather than from a second endpoint, because every consumer that
+    // wants one wants the other in the same render, and two fetches would
+    // mean the directory flashing a "no locations" state while the second
+    // one lands.
+    //
+    // Kept in a SEPARATE array, not merged with a flag. A coming-soon site
+    // has no doors and cannot be booked, and a caller that forgot to check
+    // the flag would offer one. Separation makes that mistake unavailable
+    // rather than merely discouraged.
+    let announced: Awaited<ReturnType<LockerService["listAnnounced"]>> = [];
+    try {
+      announced = await service.listAnnounced();
+    } catch {
+      // Column not there yet (migration 2026-12-24 unapplied). The live list
+      // is the part that matters; coming-soon is decoration.
+    }
+
     return NextResponse.json({
       preview,
       sites: availability.map(({ site, free, total, freeByKind }) => ({
@@ -43,14 +62,23 @@ export async function GET() {
         kind: site.kind,
         accessNote: site.access_note,
         noMinimum: site.waive_minimum,
+        hours: describeLockerHours(site),
+        openNow: isLockerOpenNow(site),
         free,
         total,
         freeByKind,
+      })),
+      comingSoon: announced.map(site => ({
+        building: site.building,
+        city: site.city,
+        kind: site.kind,
+        hours: describeLockerHours(site),
+        expectedLiveOn: site.expected_live_on,
       })),
     });
   } catch {
     // Tables absent, or Supabase unreachable. Either way there is nothing to
     // show and nothing to say — the locker entry is simply not there.
-    return NextResponse.json({ sites: [], preview: false });
+    return NextResponse.json({ sites: [], comingSoon: [], preview: false });
   }
 }

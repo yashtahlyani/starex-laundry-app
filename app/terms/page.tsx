@@ -144,6 +144,46 @@ const sections: LegalSection[] = [
     ],
   },
   {
+    // Added 24 Dec 2026, with the locker programme. A locker changes the
+    // moment the bailment in Section 13 actually begins: with a doorstep
+    // pickup a driver takes the bag from the customer's hand, and with a
+    // locker nobody from Starex is present at all. Leaving that unstated
+    // would mean the first dispute is argued over a document that does not
+    // describe what happened.
+    title: "Smart Locker Drop-Off",
+    blocks: [{ type: "p", text: "Where Starex operates a smart locker bank at your building or at a partner location, you may book a locker drop-off instead of a doorstep pickup. The following applies in addition to the rest of these Terms." }],
+    subsections: [
+      {
+        title: "Your Access Code",
+        blocks: [{ type: "p", text: "When you book, we assign you a locker and send you a single-use access code by WhatsApp and email. The code is personal to your order. Please do not share it: anyone holding it can open the locker assigned to you, and we cannot tell from the lock who opened a door. Tell us immediately on 437-607-7251 if you believe your code has been seen by someone else, and we will reassign your locker." }],
+      },
+      {
+        title: "When We Become Responsible for Your Items",
+        blocks: [{ type: "p", text: "Our duty of care as bailee (Section 13) begins when our driver collects your bag from the locker, not when you place it inside. Between the moment you close the locker door and the moment we collect, your items are in a secured compartment at premises operated by your building or the host location, and we are not in possession of them. We take reasonable care in choosing, fitting and maintaining the locks, and we are responsible for our own negligence — but we are not an insurer of the locker bank itself, and we are not responsible for loss or damage caused by the building, the host, or a third party before collection." }],
+      },
+      {
+        title: "The Photograph You Upload",
+        blocks: [
+          { type: "p", text: "Booking a locker drop-off requires you to upload a photograph of the bag or items you are dropping off. We ask for it so that both of us have a dated record of what you say you are sending, which protects you as much as it protects us if there is ever a question about a missing or damaged item." },
+          { type: "p", text: "Please be clear about what that photograph can and cannot establish. It shows what you photographed at the time you uploaded it. It does not show what was placed into the locker, and it is not conclusive proof of the contents of your bag. We will consider it in good faith alongside everything else we know when resolving a claim; we will not treat it as settling the matter on its own, in either direction." },
+          { type: "p", text: "The photograph is stored privately, is not published anywhere, and is visible only to Starex staff handling your order or a related claim. We keep it for 12 months from the date of your order and then delete it, except where we are required to keep it longer in connection with an ongoing claim or a legal obligation. You may ask us to delete it sooner by emailing sushil.starex@gmail.com, and we will do so unless it relates to an open claim. See our Privacy Policy for how we handle your personal information generally." },
+        ],
+      },
+      {
+        title: "Collecting Your Clean Items",
+        blocks: [{ type: "p", text: "When your order is ready we return it to a locker at the same bank and send you a fresh code. It may be a different door from the one you used, so please check the locker number in the message rather than returning to the one you dropped off at. Please collect your items promptly: lockers are shared, and items left uncollected are handled under Section 17 (Unclaimed Items)." }],
+      },
+      {
+        title: "No Minimum Order",
+        blocks: [{ type: "p", text: "Where we have agreed it with your building or host, locker orders are not subject to the minimum order value in Section 7. Where a minimum applies at a particular location, it is shown on that location's page before you book." }],
+      },
+      {
+        title: "Opening Hours",
+        blocks: [{ type: "p", text: "Access to a locker bank depends on access to the building or store that hosts it, and those hours are set by the host and not by Starex. Where we know them, the hours are shown on that location's page. They can change without notice, and we are not responsible if the host restricts access outside our control." }],
+      },
+    ],
+  },
+  {
     title: "Our Relationship to Your Items — Bailment",
     blocks: [{ type: "p", text: 'When you hand your items to Starex for cleaning, we become a "bailee for reward" and you remain the owner ("bailor") of those items. As bailee, Starex owes you a duty to take reasonable care of your items while they are in our possession — the standard of care a careful owner would exercise in the circumstances. This duty exists independently of these Terms and is not eliminated by any liability cap described in Section 14; it informs how that cap operates, and does not permit Starex to disclaim liability for its own negligence altogether.' }],
   },

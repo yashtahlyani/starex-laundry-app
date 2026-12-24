@@ -24,6 +24,14 @@ export interface LockerSiteRow {
   waive_minimum: boolean;
   access_note: string | null;
   active: boolean;
+  /** Opening hours of the lobby or store. See describeLockerHours(). */
+  open_24h: boolean;
+  access_opens: string | null;
+  access_closes: string | null;
+  hours_note: string | null;
+  /** Listed publicly as "coming soon". Never true at the same time as active. */
+  announce: boolean;
+  expected_live_on: string | null;
 }
 
 export interface CompartmentRow {
@@ -82,25 +90,109 @@ export interface SiteAvailability {
   freeByKind: Record<CompartmentKind, number>;
 }
 
-const SITE_COLS =
-  "id, slug, building, address, city, kind, waive_minimum, access_note, active";
+/**
+ * The two shapes `locker_sites` can have.
+ *
+ * WHY BOTH, AND WHY THIS IS NOT OVER-ENGINEERING
+ *
+ * A Vercel deploy and a Supabase migration are two separate manual acts and
+ * they cannot be made atomic. Whichever order they happen in, there is a
+ * window where the running code and the live schema disagree -- and asking
+ * PostgREST for a column that does not exist is not a soft failure. It
+ * returns 42703 and the WHOLE query fails, so a single missing column takes
+ * out every site read at once: the directory empties, the building pages
+ * 404, and a locker booking silently falls back to a doorstep pickup.
+ *
+ * That happened in a smaller way already (the run board filtered on a column
+ * assumption and showed an empty screen on the most important review
+ * surface). So the reads degrade instead: ask for the wide shape, and if the
+ * database has not caught up, fall back to the narrow one and fill the rest
+ * with the defaults the migration itself specifies. A bank with no hours
+ * shown is a cosmetic gap; a bank that has vanished is an outage.
+ *
+ * Both are single string literals on single lines. Concatenating with `+`
+ * widens the type from a literal to `string`, and supabase-js infers its row
+ * type from that literal -- a split line silently turns every site query into
+ * GenericStringError[]. Keep them long.
+ */
+const SITE_COLS_FULL = "id, slug, building, address, city, kind, waive_minimum, access_note, active, open_24h, access_opens, access_closes, hours_note, announce, expected_live_on";
+const SITE_COLS_BASE = "id, slug, building, address, city, kind, waive_minimum, access_note, active";
+
 const COMPARTMENT_COLS =
   "id, site_id, label, kind, state, order_id, dev_access_right_uuid, time_code, random_id, lock_model, duration_id";
+
+/**
+ * Whether 2026-12-24-locker-hours-and-proof.sql has been applied.
+ *
+ * Cached per process after the first answer, so the fallback costs one extra
+ * round trip once per cold start and nothing after that. Never cached as
+ * `true` -> `false`: once the columns exist they do not go away, and a
+ * transient error must not pin the whole process to the narrow shape.
+ */
+let hoursColumnsPresent: boolean | null = null;
+
+/** PostgREST's code for "column does not exist". */
+const UNDEFINED_COLUMN = "42703";
+
+/** Fill the fields the narrow shape cannot supply, with the migration's own defaults. */
+function withHourDefaults(row: Record<string, unknown>): LockerSiteRow {
+  return {
+    open_24h: false,
+    access_opens: null,
+    access_closes: null,
+    hours_note: null,
+    announce: false,
+    expected_live_on: null,
+    ...row,
+  } as unknown as LockerSiteRow;
+}
 
 export class LockerRepository {
   constructor(private readonly db: SupabaseClient) {}
 
   // ── Reads ─────────────────────────────────────────────────────────────────
 
-  async listActiveSites(): Promise<LockerSiteRow[]> {
-    const { data, error } = await this.db
-      .from("locker_sites")
-      .select(SITE_COLS)
-      .eq("active", true)
-      .order("city")
-      .order("building");
+  /**
+   * Run a site query against whichever shape the database currently has.
+   *
+   * `build` is handed the column list and returns a finished query. It is
+   * called twice at most: once wide, and once narrow if the wide attempt came
+   * back 42703.
+   *
+   * The `any` is deliberate and contained. supabase-js derives its row type
+   * from a literal column string, and a parameter cannot be one -- so the
+   * choice is this cast in one place, or losing the typed row everywhere.
+   * Everything leaving here goes through withHourDefaults and is typed.
+   */
+  private async selectSites(
+    build: (cols: string) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>,
+    opts?: { filtersNewColumns?: boolean },
+  ): Promise<LockerSiteRow[]> {
+    if (hoursColumnsPresent !== false) {
+      const { data, error } = await build(SITE_COLS_FULL);
+      if (!error) {
+        hoursColumnsPresent = true;
+        return ((data ?? []) as Record<string, unknown>[]).map(withHourDefaults);
+      }
+      if (error.code !== UNDEFINED_COLUMN) throw new Error(error.message);
+      hoursColumnsPresent = false;
+    }
+
+    // The migration is not applied. A query that FILTERS on one of the new
+    // columns (listAnnouncedSites does) cannot be rescued by selecting fewer
+    // of them -- the filter is the problem. There are no announced sites in a
+    // database that has no announce column, so the honest answer is none.
+    if (opts?.filtersNewColumns) return [];
+
+    const { data, error } = await build(SITE_COLS_BASE);
     if (error) throw new Error(error.message);
-    return (data ?? []) as LockerSiteRow[];
+    return ((data ?? []) as Record<string, unknown>[]).map(withHourDefaults);
+  }
+
+  async listActiveSites(): Promise<LockerSiteRow[]> {
+    return this.selectSites(cols =>
+      this.db.from("locker_sites").select(cols)
+        .eq("active", true).order("city").order("building"));
   }
 
   /**
@@ -115,34 +207,42 @@ export class LockerRepository {
    * safe one. The admin check sits in the route, not here.
    */
   async findSiteBySlug(slug: string, opts?: { includeInactive?: boolean }): Promise<LockerSiteRow | null> {
-    let q = this.db
-      .from("locker_sites")
-      .select(SITE_COLS)
-      .eq("slug", slug.trim().toLowerCase());
-    if (!opts?.includeInactive) q = q.eq("active", true);
-    const { data, error } = await q.limit(1);
-    if (error) throw new Error(error.message);
-    return (data?.[0] as LockerSiteRow) ?? null;
+    const wanted = slug.trim().toLowerCase();
+    const rows = await this.selectSites(cols => {
+      let q = this.db.from("locker_sites").select(cols).eq("slug", wanted);
+      if (!opts?.includeInactive) q = q.eq("active", true);
+      return q.limit(1);
+    });
+    return rows[0] ?? null;
+  }
+
+  /**
+   * Banks the owner wants listed publicly as coming soon.
+   *
+   * Deliberately separate from listActiveSites rather than a flag on it. A
+   * coming-soon site has no doors, cannot be booked and must never reach the
+   * allocator or the availability counts -- keeping it out of the live list
+   * means no caller can accidentally treat one as bookable by forgetting to
+   * filter. The only consumer is the directory.
+   */
+  async listAnnouncedSites(): Promise<LockerSiteRow[]> {
+    return this.selectSites(
+      cols => this.db.from("locker_sites").select(cols)
+        .eq("announce", true).eq("active", false).order("city").order("building"),
+      { filtersNewColumns: true },
+    );
   }
 
   /** Every bank, live or not. Staff preview only. */
   async listAllSites(): Promise<LockerSiteRow[]> {
-    const { data, error } = await this.db
-      .from("locker_sites")
-      .select(SITE_COLS)
-      .order("city");
-    if (error) throw new Error(error.message);
-    return (data ?? []) as LockerSiteRow[];
+    return this.selectSites(cols =>
+      this.db.from("locker_sites").select(cols).order("city"));
   }
 
   async findSiteById(id: string): Promise<LockerSiteRow | null> {
-    const { data, error } = await this.db
-      .from("locker_sites")
-      .select(SITE_COLS)
-      .eq("id", id)
-      .limit(1);
-    if (error) throw new Error(error.message);
-    return (data?.[0] as LockerSiteRow) ?? null;
+    const rows = await this.selectSites(cols =>
+      this.db.from("locker_sites").select(cols).eq("id", id).limit(1));
+    return rows[0] ?? null;
   }
 
   async findCompartment(id: string): Promise<CompartmentRow | null> {

@@ -33,10 +33,23 @@ type SiteSummary = {
   city: string;
   free: number;
   total: number;
+  /** "Open 24 hours", "7:00 am – 8:00 pm", or null when not recorded. */
+  hours: string | null;
+  /** null when the hours are unknown — then nothing is claimed either way. */
+  openNow: boolean | null;
 };
+
+type ComingSoonSummary = { building: string; city: string };
 
 export default function LockerEntry() {
   const [sites, setSites] = useState<SiteSummary[] | null>(null);
+  /**
+   * Banks signed but not fitted. The owner asked for the locker option on the
+   * homepage from day one and for the next few locations to read "coming
+   * soon" -- so the card appears as soon as either exists, and changes what
+   * it offers rather than appearing and disappearing.
+   */
+  const [comingSoon, setComingSoon] = useState<ComingSoonSummary[]>([]);
   // True only when the API served banks that are not live yet, which it does
   // only for a signed-in member of staff. An anonymous visitor gets an empty
   // list and this component renders nothing, exactly as before.
@@ -46,17 +59,34 @@ export default function LockerEntry() {
     let live = true;
     fetch("/api/lockers")
       .then(r => (r.ok ? r.json() : { sites: [] }))
-      .then(d => { if (live) { setSites(d.sites ?? []); setPreview(!!d.preview); } })
+      .then(d => {
+        if (!live) return;
+        setSites(d.sites ?? []);
+        setComingSoon(d.comingSoon ?? []);
+        setPreview(!!d.preview);
+      })
       .catch(() => { if (live) setSites([]); });
     return () => { live = false; };
   }, []);
 
   // Nothing to show, or not known yet. No skeleton: a placeholder that
   // usually resolves to nothing is just a layout shift with extra steps.
-  if (!sites || sites.length === 0) return null;
+  if (!sites || (sites.length === 0 && comingSoon.length === 0)) return null;
 
-  const cities = Array.from(new Set(sites.map(s => s.city)));
+  // No bookable bank yet, but buildings are signed. The card still appears --
+  // the owner wants the programme visible from the homepage -- but it must
+  // not read as a button that books something, because nothing here can be
+  // booked. Different heading, different verb on the link, no door count.
+  const teaser = sites.length === 0;
+
+  const cities = Array.from(new Set(
+    (teaser ? comingSoon : sites).map(s => s.city),
+  ));
   const freeDoors = sites.reduce((n, s) => n + s.free, 0);
+  // Any bank she could walk to right now. A card promising a drop-off
+  // "whenever it suits you" above a list of banks that all shut at eight is
+  // the mall problem on the most-read page on the site.
+  const openSites = sites.filter(s => s.openNow !== false);
 
   return (
     // Top padding, not bottom: it separates the card from the stats band
@@ -86,7 +116,7 @@ export default function LockerEntry() {
                 letterSpacing: "0.1em", textTransform: "uppercase",
                 color: "var(--brand)", margin: 0,
               }}>
-                New &middot; Smart lockers
+                {teaser ? "Coming soon \u00b7 Smart lockers" : "New \u00b7 Smart lockers"}
               </p>
               {preview && (
                 <span style={{
@@ -105,17 +135,28 @@ export default function LockerEntry() {
               fontSize: "clamp(1.5rem, 3.5vw, 2rem)", lineHeight: 1.2,
               margin: "0 0 12px", color: "#111",
             }}>
-              Schedule a locker drop-off
+              {teaser ? "Smart lockers are on the way" : "Schedule a locker drop-off"}
             </h2>
 
             <p style={{
               fontFamily: "Kodchasan, sans-serif", fontSize: "1rem", lineHeight: 1.7,
               color: "#555", margin: "0 0 22px", maxWidth: 560,
             }}>
-              There&rsquo;s a Starex locker bank in your lobby. Book in a minute, get a
-              door number and a code, and leave your bag whenever it suits you &mdash;
-              no waiting in for a driver, and{" "}
-              <strong style={{ color: "#111" }}>no minimum order</strong>.
+              {teaser ? (
+                <>
+                  We&rsquo;re fitting Starex locker banks in lobbies and partner stores
+                  across {cities.join(" & ")}. Drop your bag in whenever it suits you,
+                  collect it clean from the same bank, and{" "}
+                  <strong style={{ color: "#111" }}>no minimum order</strong>.
+                </>
+              ) : (
+                <>
+                  There&rsquo;s a Starex locker bank in your lobby. Book in a minute, get a
+                  door number and a code, and leave your bag whenever it suits you &mdash;
+                  no waiting in for a driver, and{" "}
+                  <strong style={{ color: "#111" }}>no minimum order</strong>.
+                </>
+              )}
             </p>
 
             <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
@@ -125,7 +166,7 @@ export default function LockerEntry() {
                 background: "var(--brand)", color: "#FFFFFF",
                 padding: "14px 26px", borderRadius: 999, textDecoration: "none",
               }}>
-                Find my locker
+                {teaser ? "See the locations" : "Find my locker"}
                 <ArrowRight size={16} aria-hidden />
               </Link>
 
@@ -136,11 +177,28 @@ export default function LockerEntry() {
                 fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem",
                 color: "#777", margin: 0,
               }}>
-                {freeDoors > 0
-                  ? <><strong style={{ color: "#2E7D32" }}>{freeDoors} door{freeDoors === 1 ? "" : "s"} free</strong> right now</>
-                  : <>All doors in use right now</>}
-                {" · "}
-                {sites.length} location{sites.length === 1 ? "" : "s"} in {cities.join(" & ")}
+                {teaser ? (
+                  <>
+                    {comingSoon.length} location{comingSoon.length === 1 ? "" : "s"} being fitted
+                    {" · "}
+                    {cities.join(" & ")}
+                  </>
+                ) : (
+                  <>
+                    {/* Free doors at a bank that is shut is not availability.
+                        Counting only the open ones is the difference between a
+                        true number and a number that sends someone out at nine
+                        o'clock to a locked lobby. */}
+                    {openSites.reduce((n, s) => n + s.free, 0) > 0
+                      ? <><strong style={{ color: "#2E7D32" }}>{openSites.reduce((n, s) => n + s.free, 0)} door{openSites.reduce((n, s) => n + s.free, 0) === 1 ? "" : "s"} free</strong> right now</>
+                      : freeDoors > 0
+                        ? <>Every bank is closed right now</>
+                        : <>All doors in use right now</>}
+                    {" · "}
+                    {sites.length} location{sites.length === 1 ? "" : "s"} in {cities.join(" & ")}
+                    {comingSoon.length > 0 && <> · {comingSoon.length} more coming</>}
+                  </>
+                )}
               </p>
             </div>
           </div>

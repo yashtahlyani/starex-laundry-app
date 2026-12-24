@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, ArrowLeft, CheckCircle, Calendar, Clock, Shirt, Sparkles, Zap, Package, Home, Car, Wind, Lock } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabaseClient";
 import {
-  CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS, EXPRESS_NOTE, PHONE, PHONE_HREF,
+  CATALOG, CATALOG_FOR_SERVICE, MINIMUM_ORDER, HST_LABEL, DRY_CLEAN_COMBO, buildEstimate, formatEstimateNote, isPerItemService, isPerLbService, type ItemSelection, PICKUP_WINDOWS, DETAILING_WINDOWS, EXPRESS_NOTE, PHONE, PHONE_HREF, selectionHasBulkyItem,
 } from "@/lib/pricing";
 import { getSource } from "@/lib/attribution";
 import { lockerNote, lockerAddress, type LockerSite } from "@/lib/lockers";
@@ -24,6 +24,7 @@ import BookingReviews from "@/components/BookingReviews";
 import BookHeadline from "@/components/BookHeadline";
 import ItemPicker from "@/components/ItemPicker";
 import WeightPicker from "@/components/WeightPicker";
+import LockerProofUpload from "@/components/LockerProofUpload";
 
 const ease = [0.25, 0.4, 0.25, 1] as const;
 
@@ -183,6 +184,16 @@ function BookPageInner() {
   // "Sleeping Bag" exists in two tabs at two different prices.
   const [selection, setSelection] = useState<ItemSelection>({});
   const [weightLbs, setWeightLbs] = useState<number | null>(null);
+  /**
+   * Storage path of the drop-off photo, from /api/lockers/proof.
+   *
+   * Only ever set on a locker booking, and the submit button is disabled
+   * until it is: "after uploading the image only the codelock will be
+   * generated" (owner, 24 Dec 2026). The server re-checks it, so this is the
+   * courtesy of not letting her press a button that would be refused rather
+   * than the thing that enforces the rule.
+   */
+  const [proofPath, setProofPath] = useState<string | null>(null);
 
   const stepIds = stepsFor(form.service);
   // Guard against the list shrinking under us: picking Detailing after having
@@ -368,6 +379,14 @@ function BookPageInner() {
           lockerSlug: isLockerBooking ? lockerSlug : undefined,
           // Prefers a tall hanging bay for a big order over a cubby.
           size: form.size || undefined,
+          // The other two signals the owner's sizing rule reads: anything
+          // bulky in the basket, and the customer's own weight estimate.
+          // Advisory only -- the server decides and the allocator still
+          // falls back to whichever door is actually free.
+          bulky: selectionHasBulkyItem(selection) || undefined,
+          weightLbs: weightLbs ?? undefined,
+          // Required on a locker booking; the server refuses without it.
+          dropoffPhotoPath: isLockerBooking ? (proofPath ?? undefined) : undefined,
           notes: combinedNotes || undefined,
           estimateNote: estimateNote ?? undefined,
           stripeCustomerId: savedCard?.stripeCustomerId,
@@ -1129,7 +1148,11 @@ function BookPageInner() {
                   // Size is required: an order with no size is an order
                   // whose locker nobody can choose, which is the whole
                   // reason it is asked for.
-                  const blocked = submitting || !termsAccepted || !form.size;
+                  // On a locker booking the photo is a hard gate, matching
+                  // the server: there is no point letting her press a button
+                  // that will come back 400.
+                  const needsPhoto = isLockerBooking && !proofPath;
+                  const blocked = submitting || !termsAccepted || !form.size || needsPhoto;
                   return (
                 <>
                 {/* Order size. Asked here, on the step nobody can skip,
@@ -1168,6 +1191,13 @@ function BookPageInner() {
                   </div>
                 </div>
 
+                {/* The drop-off photo. Locker bookings only — a doorstep
+                    pickup has nothing to photograph and must not be made
+                    harder by a feature that is not about it. Sits directly
+                    under the size picker so the two questions about "what
+                    are you sending" are answered together. */}
+                {isLockerBooking && <LockerProofUpload onChange={setProofPath} />}
+
                 {/* Rating and reviews next to the button that commits the
                     order (per client). Both render nothing unless there is
                     real data — no placeholder stars, no sample quotes. */}
@@ -1181,6 +1211,8 @@ function BookPageInner() {
                         <span style={{ width: 16, height: 16, borderRadius: "50%", border: "2px solid rgba(10,26,15,0.3)", borderTopColor: "#FFFFFF", animation: "spin 0.8s linear infinite", display: "inline-block" }} />
                         Confirming…
                       </span>
+                    ) : isLockerBooking ? (
+                      <>{needsPhoto ? "Add a photo to continue" : "Book the locker"} <ArrowRight size={16} /></>
                     ) : (
                       <>Confirm Pickup <ArrowRight size={16} /></>
                     )}

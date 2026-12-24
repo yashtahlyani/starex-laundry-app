@@ -128,6 +128,168 @@ export function isLockerOrder(notes: string | null | undefined): boolean {
   return (notes ?? "").includes(LOCKER_NOTE_MARKER);
 }
 
+// ── Opening hours ───────────────────────────────────────────────────────────
+//
+// Added 24 Dec 2026. The owner's first concrete example was a mall that locks
+// its doors at 8pm, and that single fact decides whether this feature helps
+// someone or wastes their evening. A resident who drives over at 9pm because
+// the page implied a 24-hour service, and finds the shutter down with her
+// laundry still in the boot, has had the worst experience this product can
+// produce -- and it costs one line on a page to prevent.
+
+/** Where every bank is. Hours are stored and read as local time here. */
+export const LOCKER_TIME_ZONE = "America/Toronto";
+
+/** The hours fields as they come off `locker_sites`. */
+export type LockerHours = {
+  open_24h: boolean;
+  /** "HH:MM" or "HH:MM:SS" local time, or null when unknown. */
+  access_opens: string | null;
+  access_closes: string | null;
+  hours_note: string | null;
+};
+
+/** Minutes past local midnight, or null if the value is not a usable time. */
+function minutesOfDay(hhmm: string | null | undefined): number | null {
+  if (!hhmm) return null;
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** "19:00" -> "7:00 pm". Lowercase am/pm, because the rest of the site is. */
+export function formatClock(hhmm: string | null | undefined): string | null {
+  const total = minutesOfDay(hhmm);
+  if (total === null) return null;
+  const h24 = Math.floor(total / 60);
+  const min = total % 60;
+  const suffix = h24 < 12 ? "am" : "pm";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(min).padStart(2, "0")} ${suffix}`;
+}
+
+/**
+ * The one line a resident reads under a building name.
+ *
+ * Returns null when we genuinely do not know, and the caller then prints
+ * nothing. It never guesses and never falls back to "24 hours": the failure
+ * mode of a wrong guess runs one way only.
+ */
+export function describeLockerHours(site: LockerHours): string | null {
+  if (site.open_24h) return "Open 24 hours";
+  const from = formatClock(site.access_opens);
+  const to = formatClock(site.access_closes);
+  if (from && to) return `${from} \u2013 ${to}`;
+  return site.hours_note?.trim() || null;
+}
+
+/**
+ * Local time at the banks, as minutes past midnight, whatever the server
+ * thinks the time is.
+ *
+ * Vercel runs in UTC. A naive `new Date().getHours()` would tell a resident
+ * in Brampton that her lobby shuts at 3pm, which is exactly the class of bug
+ * this whole block exists to avoid -- so the time zone is explicit and the
+ * formatter does the arithmetic.
+ */
+export function minutesNowAtLockers(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: LOCKER_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const h = Number(parts.find(p => p.type === "hour")?.value ?? "0");
+  const m = Number(parts.find(p => p.type === "minute")?.value ?? "0");
+  return h * 60 + m;
+}
+
+/**
+ * Is the bank reachable right now?
+ *
+ *   true  -> open
+ *   false -> shut
+ *   null  -> we do not know, so say nothing rather than something wrong
+ *
+ * Handles a window that crosses midnight (a lobby open 6am-1am), which is
+ * why this is a comparison on two branches and not a single `>= && <=`.
+ */
+export function isLockerOpenNow(site: LockerHours, now: Date = new Date()): boolean | null {
+  if (site.open_24h) return true;
+  const opens = minutesOfDay(site.access_opens);
+  const closes = minutesOfDay(site.access_closes);
+  if (opens === null || closes === null) return null;
+
+  const mins = minutesNowAtLockers(now);
+  return opens < closes
+    ? mins >= opens && mins < closes          // ordinary daytime window
+    : mins >= opens || mins < closes;         // wraps past midnight
+}
+
+// ── Which door she gets ─────────────────────────────────────────────────────
+
+/**
+ * Above this many estimated pounds the order takes the tall bay.
+ *
+ * The owner's number, 24 Dec 2026: "if the weight is above min, let's say
+ * more 20lbs ... assign him the upper bigger locker or cabinet." Twenty
+ * pounds of wash & fold is two full bags, which is not going into a cubby.
+ */
+export const BULKY_WEIGHT_LBS = 20;
+
+export type CompartmentPreference = {
+  /** Which bay to try first. The allocator still accepts the other if full. */
+  kind: "hanging" | "bag";
+  /** Why, in words, for the staff board and the tests. Never shown raw. */
+  reason: string;
+};
+
+/**
+ * Pick the bay an order should be offered first.
+ *
+ * `hanging` is the tall cabinet -- the "upper bigger locker" in the owner's
+ * words -- and `bag` is a cubby. The allocator in LockerService falls back to
+ * the other kind when the preferred one is full, so this is a preference and
+ * never a refusal: a resident with one shirt is better served by a tall bay
+ * than by being told the bank is full.
+ *
+ * Escalates to the tall bay on any one signal, rather than requiring several.
+ * The two mistakes are not symmetrical -- a duvet in front of a cubby door is
+ * a failed drop-off and a phone call, while a shirt in a tall bay costs
+ * nothing but a little space.
+ */
+export function preferredCompartment(opts: {
+  /** "small" | "medium" | "large" from the booking form. */
+  size?: string | null;
+  /** Estimated pounds, when the customer used the weight picker. */
+  weightLbs?: number | null;
+  /** Anything in the basket that needs the tall bay — see isBulkyItem. */
+  hasBulkyItem?: boolean;
+  /** Dry cleaning comes back on hangers and must not be folded into a cubby. */
+  serviceId?: string | null;
+}): CompartmentPreference {
+  if (opts.hasBulkyItem) {
+    return { kind: "hanging", reason: "a bulky item (bedding, rug or heavy coat) is in the basket" };
+  }
+  if ((opts.weightLbs ?? 0) >= BULKY_WEIGHT_LBS) {
+    return { kind: "hanging", reason: `estimated at ${opts.weightLbs} lb, over the ${BULKY_WEIGHT_LBS} lb line` };
+  }
+  if (opts.size === "large") {
+    return { kind: "hanging", reason: "two or more bags, or bulky items" };
+  }
+  if (opts.serviceId === "dry-clean" || opts.serviceId === "ironing") {
+    return { kind: "hanging", reason: "pressed garments come back on hangers" };
+  }
+  if (opts.size === "medium") {
+    return { kind: "hanging", reason: "about a full bag" };
+  }
+  return { kind: "bag", reason: "a few items or one small bag" };
+}
+
 /** The pickup address recorded for a locker order. */
 export function lockerAddress(site: LockerSiteSummary, suite: string): string {
   const unit = suite.trim();

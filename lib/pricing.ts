@@ -422,6 +422,53 @@ export function lookupCatalogItem(key: string): { tabId: string; item: CatalogIt
   return tab && item ? { tabId, item } : null;
 }
 
+/**
+ * Items that need the tall locker rather than a cubby.
+ *
+ * Per the owner, 24 Dec 2026: "if the weight is above 20lbs or if he brought
+ * a blanket or something, assign him the upper bigger locker or cabinet."
+ *
+ * Everything with `bedding: true` is already in scope -- blankets, duvets,
+ * quilts, sleeping bags -- so only the bulky things that are NOT bedding are
+ * named here. Rugs and carpets are rolls; parkas, long coats and leather are
+ * the coats that will not shut a small door; gowns, wedding dresses and
+ * lehengas are the garments that must not be folded into one.
+ *
+ * Names, not flags on the items, because this list is a physical fact about
+ * a cupboard and reads better in one place than scattered through 90 lines of
+ * prices. The cost of names is that a rename silently drops an item, so
+ * scripts/check-locker-sizing.mjs asserts every one of these still exists in
+ * the catalogue.
+ */
+export const BULKY_ITEM_NAMES: readonly string[] = [
+  "Parka / Canada Goose Style Jacket",
+  "Long Coat / Winter Jacket",
+  "Leather Jacket",
+  "Gown / Long Dress",
+  "Wedding Dress",
+  "Lehenga",
+  "Small Rug",
+  "Big Rug",
+  "Carpet",
+  "Curtain / Drapery (per panel)",
+];
+
+const BULKY_NAME_SET = new Set(BULKY_ITEM_NAMES);
+
+/** Whether this line needs the tall bay. Bedding always does. */
+export function isBulkyItem(item: CatalogItem): boolean {
+  return item.bedding === true || BULKY_NAME_SET.has(item.name);
+}
+
+/** Whether anything in a basket needs the tall bay. */
+export function selectionHasBulkyItem(selection: ItemSelection): boolean {
+  return Object.entries(selection).some(([key, qty]) => {
+    if (!qty || qty < 1) return false;
+    const found = lookupCatalogItem(key);
+    return !!found && isBulkyItem(found.item);
+  });
+}
+
 /** qty keyed by itemKey(tabId, name) */
 export type ItemSelection = Record<string, number>;
 

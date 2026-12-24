@@ -133,6 +133,14 @@ export class LockerService {
     return this.repo.availability(opts);
   }
 
+  /**
+   * Banks listed as coming soon. Never bookable: they have no doors, and no
+   * path from here reaches the allocator. The directory is the only caller.
+   */
+  listAnnounced(): Promise<LockerSiteRow[]> {
+    return this.repo.listAnnouncedSites();
+  }
+
   findSite(slug: string, opts?: { includeInactive?: boolean }): Promise<LockerSiteRow | null> {
     return this.repo.findSiteBySlug(slug, opts);
   }

@@ -5,6 +5,8 @@ import { LockerService } from "@/lib/services/locker.service";
 import { getAdminUser } from "@/lib/adminAuth";
 import type { SiteAvailability } from "@/lib/repositories/locker.repository";
 import { SERVICE_AREA, PHONE, PHONE_HREF } from "@/lib/pricing";
+import { describeLockerHours, isLockerOpenNow } from "@/lib/lockers";
+import type { LockerSiteRow } from "@/lib/repositories/locker.repository";
 
 /**
  * The public locker directory — "location wise where our locker is available",
@@ -19,26 +21,46 @@ export const dynamic = "force-dynamic";
 
 const NAV_H = 72;
 
-async function loadSites(): Promise<{ sites: SiteAvailability[]; preview: boolean }> {
+type Loaded = {
+  sites: SiteAvailability[];
+  comingSoon: LockerSiteRow[];
+  preview: boolean;
+};
+
+async function loadSites(): Promise<Loaded> {
+  const empty: Loaded = { sites: [], comingSoon: [], preview: false };
   try {
     const service = new LockerService(getSupabaseAdmin());
+
+    // Announced banks are public and independent of whether anything is live
+    // yet, so they are fetched either way. Wrapped on its own because the
+    // `announce` column arrives in a later migration than the rest of this
+    // page, and a missing column must not empty the live directory.
+    let comingSoon: LockerSiteRow[] = [];
+    try { comingSoon = await service.listAnnounced(); } catch { /* not migrated */ }
+
     const live = await service.listAvailability();
-    if (live.length) return { sites: live, preview: false };
+    if (live.length) return { sites: live, comingSoon, preview: false };
 
     // Nothing live yet. Staff get to see the banks being set up, so the
     // thing can be checked before a customer ever meets it.
     const admin = await getAdminUser();
-    if (!admin) return { sites: [], preview: false };
+    if (!admin) return { ...empty, comingSoon };
     const all = await service.listAvailability({ includeInactive: true });
-    return { sites: all, preview: all.length > 0 };
+    // An announced bank is already listed below as coming soon; showing it a
+    // second time in the staff preview as though it were bookable would make
+    // the preview a worse guide to what customers see, not a better one.
+    const announcedIds = new Set(comingSoon.map(c => c.id));
+    const drafts = all.filter(a => !announcedIds.has(a.site.id));
+    return { sites: drafts, comingSoon, preview: drafts.length > 0 };
   } catch {
     // Migration not applied yet. An empty directory is the honest answer.
-    return { sites: [], preview: false };
+    return empty;
   }
 }
 
 export default async function LockersPage() {
-  const { sites, preview } = await loadSites();
+  const { sites, comingSoon, preview } = await loadSites();
   const byCity = sites.reduce<Record<string, SiteAvailability[]>>((acc, s) => {
     (acc[s.site.city] ??= []).push(s);
     return acc;
@@ -123,7 +145,7 @@ export default async function LockersPage() {
       {/* ── The directory itself ─────────────────────────────────────────── */}
       <section style={{ padding: "0 0 96px" }}>
         <div style={{ maxWidth: 960, margin: "0 auto", padding: "0 24px" }}>
-          {sites.length === 0 ? (
+          {sites.length === 0 && comingSoon.length === 0 ? (
             /* Not an error state. The first bank is being fitted, and a page
                that says so plainly is far better than one that 404s — this URL
                is going on signage and in the building deck. */
@@ -193,6 +215,7 @@ export default async function LockersPage() {
                           {site.address}
                           {site.access_note ? ` · ${site.access_note}` : ""}
                         </p>
+                        <Hours site={site} />
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                         <DoorCount free={free} total={total} />
@@ -205,6 +228,8 @@ export default async function LockersPage() {
             ))
           )}
 
+          {comingSoon.length > 0 && <ComingSoon sites={comingSoon} />}
+
           <p style={{
             fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem", color: "#888",
             margin: "32px 0 0", textAlign: "center",
@@ -214,6 +239,119 @@ export default async function LockersPage() {
           </p>
         </div>
       </section>
+    </div>
+  );
+}
+
+/**
+ * When the bank can actually be reached.
+ *
+ * The owner's first concrete example on 24 Dec 2026 was a mall that locks its
+ * doors at 8pm, and that one fact decides whether this feature helps someone
+ * or wastes their evening. A resident who drives over at nine because the
+ * page implied a 24-hour service, and finds the shutter down with her laundry
+ * still in the boot, has had the worst experience this product can produce.
+ *
+ * Renders NOTHING when the hours are unknown. A blank is honest; a guess, or
+ * a default of "24 hours", is the exact failure above.
+ */
+function Hours({ site }: { site: LockerSiteRow }) {
+  const label = describeLockerHours(site);
+  if (!label) return null;
+  const open = isLockerOpenNow(site);
+
+  return (
+    <p style={{
+      display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap",
+      fontFamily: "Kodchasan, sans-serif", fontSize: "0.8125rem",
+      color: "#777", margin: "6px 0 0",
+    }}>
+      <Clock size={13} style={{ color: "#999", flexShrink: 0 }} aria-hidden />
+      {label}
+      {/* Only shown when we actually know. `open` is null for a bank with no
+          hours recorded, and silence beats a confident wrong answer. */}
+      {open !== null && (
+        <span style={{
+          fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.6875rem",
+          letterSpacing: "0.04em", textTransform: "uppercase",
+          padding: "3px 9px", borderRadius: 999,
+          background: open ? "#F1F8F2" : "#FFF4F1",
+          color: open ? "#2E7D32" : "#B4532A",
+        }}>
+          {open ? "Open now" : "Closed now"}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * Banks that are signed but not fitted yet.
+ *
+ * Owner, 24 Dec 2026: "for now the 1st will be live then 5-6 locations and
+ * there coming soon." Worth the space because the commonest reaction to this
+ * page is "not my building" — and a list that shows the programme is growing
+ * turns that from a dead end into a reason to check back, or to ask.
+ *
+ * Deliberately NOT links and deliberately without door counts: there are no
+ * doors yet, and a card that looks bookable and is not is worse than no card.
+ * Nothing here is invented either — every row is one the owner has entered,
+ * so an empty list renders nothing rather than filling the gap with places
+ * that have not agreed to host a bank.
+ */
+function ComingSoon({ sites }: { sites: LockerSiteRow[] }) {
+  return (
+    <div style={{ marginTop: 8 }}>
+      <h2 style={{
+        fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "1.125rem",
+        margin: "0 0 6px", color: "#111",
+      }}>
+        Coming soon
+      </h2>
+      <p style={{
+        fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
+        color: "#666", margin: "0 0 16px",
+      }}>
+        Lockers are being fitted at these locations. We&rsquo;ll switch each one on
+        here the day it&rsquo;s ready.
+      </p>
+      <div style={{ display: "grid", gap: 10 }}>
+        {sites.map(site => {
+          const hours = describeLockerHours(site);
+          return (
+            <div key={site.id} style={{
+              display: "flex", alignItems: "center", justifyContent: "space-between",
+              gap: 16, flexWrap: "wrap",
+              border: "1px dashed #DCDCDC", borderRadius: 14,
+              padding: "18px 22px", background: "#FAFAFA",
+            }}>
+              <div style={{ minWidth: 220, flex: 1 }}>
+                <p style={{
+                  fontFamily: "Poppins, sans-serif", fontWeight: 700,
+                  fontSize: "1rem", margin: "0 0 4px", color: "#444",
+                }}>{site.building}</p>
+                <p style={{
+                  fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem",
+                  color: "#888", margin: 0,
+                }}>
+                  {site.city}{hours ? ` · ${hours}` : ""}
+                </p>
+              </div>
+              <span style={{
+                fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.75rem",
+                padding: "6px 14px", borderRadius: 999, whiteSpace: "nowrap",
+                background: "#F0F0F0", color: "#666",
+              }}>
+                {site.expected_live_on
+                  ? new Date(`${site.expected_live_on}T12:00:00`).toLocaleDateString("en-CA", {
+                      month: "long", year: "numeric", timeZone: "America/Toronto",
+                    })
+                  : "Coming soon"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

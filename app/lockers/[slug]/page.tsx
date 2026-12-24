@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { MapPin, Shirt, ShoppingBag, Lock } from "lucide-react";
+import { MapPin, Shirt, ShoppingBag, Lock, Clock } from "lucide-react";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { LockerService } from "@/lib/services/locker.service";
 import { getAdminUser } from "@/lib/adminAuth";
 import type { LockerSiteRow } from "@/lib/repositories/locker.repository";
 import { PHONE, PHONE_HREF, MINIMUM_ORDER } from "@/lib/pricing";
+import { describeLockerHours, isLockerOpenNow } from "@/lib/lockers";
 
 /**
  * One locker bank — the page a resident lands on from the QR code on the sign.
@@ -118,6 +119,37 @@ export default async function LockerSitePage({ params }: { params: { slug: strin
               {site.access_note}
             </p>
           )}
+
+          {/* When she can get in. This is the page she lands on from the QR
+              code on the sign, which means she may well be reading it while
+              standing in the lobby at ten past eight — so "Closed now" has to
+              be on it before the booking form is, not after. Renders nothing
+              when the hours are unrecorded; a guess here is worse than a gap. */}
+          {(() => {
+            const hours = describeLockerHours(site);
+            if (!hours) return null;
+            const open = isLockerOpenNow(site);
+            return (
+              <p style={{
+                fontFamily: "Kodchasan, sans-serif", fontSize: "1rem", color: "#666",
+                margin: "10px 0 0", display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap",
+              }}>
+                <Clock size={15} style={{ color: "var(--brand)", flexShrink: 0 }} aria-hidden />
+                {hours}
+                {open !== null && (
+                  <span style={{
+                    fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.6875rem",
+                    letterSpacing: "0.04em", textTransform: "uppercase",
+                    padding: "3px 9px", borderRadius: 999,
+                    background: open ? "#F1F8F2" : "#FFF4F1",
+                    color: open ? "#2E7D32" : "#B4532A",
+                  }}>
+                    {open ? "Open now" : "Closed now"}
+                  </span>
+                )}
+              </p>
+            );
+          })()}
         </div>
       </section>
 

@@ -8,6 +8,8 @@ import { enqueueBookingConfirmation } from "@/lib/queue/notification.queue";
 import { notifyOwnerOfNewOrder, sendLockerCode, notifyOwnerOfLowLockerCredit } from "@/lib/notifications";
 import { describeSource } from "@/lib/attribution";
 import { checkRateLimit, clientIp } from "@/lib/redis/rateLimit";
+import { isValidProofPath, PROOF_BUCKET } from "@/lib/lockerProof";
+import { preferredCompartment } from "@/lib/lockers";
 import { getAdminUser } from "@/lib/adminAuth";
 import {
   isCustomerBlocked, getClosedWindows, isWindowClosed,
@@ -67,7 +69,34 @@ type BookingRequest = {
   // Rough order size from the booking form, used to prefer a tall hanging bay
   // over a cubby. A preference only: a refusal is worse than the wrong size.
   size?: string;
+  // Set by the booking form when the basket holds bedding, a rug or a heavy
+  // coat (see selectionHasBulkyItem). Advisory, like `size`: it only moves
+  // the order to the front of the queue for the tall bay.
+  bulky?: boolean;
+  // The customer's estimated weight, when she used the weight picker. Same
+  // use and same trust level as `size`.
+  weightLbs?: number;
+  // Storage path of the drop-off photo, from POST /api/lockers/proof.
+  // REQUIRED on a locker booking: "after uploading the image only the
+  // codelock will be generated" (owner, 24 Dec 2026). Untrusted — the shape
+  // is pinned by isValidProofPath and the object's existence is confirmed
+  // against storage before a credit is spent.
+  dropoffPhotoPath?: string;
 };
+
+/**
+ * Thrown when the drop-off photo's path is well formed but no such object is
+ * in the bucket. A sentinel rather than a plain Error so the locker catch can
+ * keep the message already written for the customer instead of replacing it
+ * with the generic "we couldn't issue your code" -- the two situations need
+ * different words, and only one of them is our fault.
+ */
+class ProofMissingError extends Error {
+  constructor() {
+    super("drop-off photo not found in storage");
+    this.name = "ProofMissingError";
+  }
+}
 
 export async function POST(req: NextRequest) {
   // Staff taking an order over the phone or at the counter come through the
@@ -102,7 +131,7 @@ export async function POST(req: NextRequest) {
   try { body = await req.json(); }
   catch { return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }); }
 
-  const { service, name, email, phone, address, date, timeSlot, notes, estimateNote, stripeCustomerId, stripePaymentMethodId, cardBrand, cardLast4, source, lockerSlug, size } = body;
+  const { service, name, email, phone, address, date, timeSlot, notes, estimateNote, stripeCustomerId, stripePaymentMethodId, cardBrand, cardLast4, source, lockerSlug, size, bulky, weightLbs, dropoffPhotoPath } = body;
   if (!service || !name || !email || !phone || !address || !date || !timeSlot) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
@@ -126,6 +155,28 @@ export async function POST(req: NextRequest) {
   if (address.trim().length < 8) {
     return NextResponse.json({ error: "Enter a full pickup address" }, { status: 400 });
   }
+  // ── The drop-off photo gate ───────────────────────────────────────────────
+  //
+  // "After uploading the image only the codelock will be generated" (owner,
+  // 24 Dec 2026). Checked here, with the other field validation and BEFORE
+  // the order row is written, rather than down in the locker block where the
+  // code is actually issued.
+  //
+  // The ordering is the whole point. Failing later would leave a real order
+  // in the database with a real customer attached, no door and no code -- a
+  // doorstep pickup she never asked for, at a building whose lobby the driver
+  // may not be able to enter. Refusing the submit outright leaves her on the
+  // form with her details still typed in, which is recoverable.
+  //
+  // Only locker bookings are gated. A doorstep pickup has no locker to
+  // photograph and must not be made harder by a feature that is not about it.
+  if (lockerSlug && !isValidProofPath(dropoffPhotoPath)) {
+    return NextResponse.json(
+      { error: "Please add a photo of your bag before booking the locker." },
+      { status: 400 },
+    );
+  }
+
   // Form-filling bots paste the same string into every text field. One got
   // through on 19 Nov as "Jack Stefen", with a throwaway email address in
   // the address box and the shop's own published phone number scraped off
@@ -299,10 +350,55 @@ export async function POST(req: NextRequest) {
         if (!site) {
           lockerError = "We couldn't find that locker bank, so we've booked a doorstep pickup instead.";
         } else {
+          // ── Attach the photo before anything is spent ──────────────────
+          //
+          // The path was shape-checked at the top of this route, which proves
+          // it is a string this system could have produced -- not that it is
+          // one this system did produce. A real object has to be behind it,
+          // or the gate is decorative: a caller could post any well-formed
+          // UUID path and get a code with no photo at all.
+          //
+          // The row is written BEFORE the code is issued, on purpose. If the
+          // insert fails we have spent nothing; if it were written after, a
+          // Codelocks success followed by a database failure would leave a
+          // live code on a door with no evidence attached, which is precisely
+          // the situation the photo exists to prevent.
+          const proofPath = dropoffPhotoPath as string;
+          const { data: proofFile } = await db.storage
+            .from(PROOF_BUCKET)
+            .list("pending", { search: proofPath.slice("pending/".length), limit: 1 });
+
+          const stored = proofFile?.[0];
+          if (!stored) {
+            lockerError = "We couldn't find the photo you uploaded, so we've booked a doorstep pickup instead. Please call us and we'll sort the locker out.";
+            throw new ProofMissingError();
+          }
+
+          await db.from("locker_proof_photos").insert({
+            order_id: result.orderId,
+            purpose: "dropoff",
+            storage_path: proofPath,
+            content_type: (stored.metadata as { mimetype?: string } | null)?.mimetype ?? "image/jpeg",
+            bytes: (stored.metadata as { size?: number } | null)?.size ?? 0,
+            uploaded_by: "customer",
+          });
+
+          // Which door. The owner's rule, 24 Dec 2026: over 20 lb, or a
+          // blanket or anything else bulky, takes the tall cabinet rather
+          // than a cubby. preferredCompartment() holds the thresholds; this
+          // stays a preference, and the allocator still hands over the other
+          // size rather than refusing a booking.
+          const preference = preferredCompartment({
+            size,
+            weightLbs,
+            hasBulkyItem: bulky === true,
+            serviceId: service,
+          });
+
           const issued = await lockerService.issueDropoffCode({
             site,
             orderId: result.orderId,
-            preferKind: (size === "small" ? "bag" : "hanging") as CompartmentKind,
+            preferKind: preference.kind as CompartmentKind,
           });
           locker = {
             compartment: issued.compartmentLabel,
@@ -359,9 +455,14 @@ export async function POST(req: NextRequest) {
           } catch { /* her booking is done; a warning is not worth failing it */ }
         }
       } catch (err: any) {
-        lockerError = err instanceof LockerFullError
-          ? "Every locker in your building is in use right now, so we've booked a doorstep pickup instead — we'll call to agree a time."
-          : "We couldn't issue your locker code just now. Your booking is confirmed and we'll contact you shortly with your door and code.";
+        if (err instanceof ProofMissingError) {
+          // lockerError was already written where the photo was looked for,
+          // and says something true and specific. Leave it alone.
+        } else {
+          lockerError = err instanceof LockerFullError
+            ? "Every locker in your building is in use right now, so we've booked a doorstep pickup instead — we'll call to agree a time."
+            : "We couldn't issue your locker code just now. Your booking is confirmed and we'll contact you shortly with your door and code.";
+        }
         // Staff need to see this on the order itself, not only in a log: this
         // is an order whose customer is expecting a locker and has not got one.
         try {
