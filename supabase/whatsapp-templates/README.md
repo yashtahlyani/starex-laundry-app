@@ -39,8 +39,18 @@ Code: {{4}}
 The door is already unlocked. Put your bag in, close the door, then type your
 code on the keypad to lock it.
 
-Keep this code — the same one opens your locker when your laundry comes back.
+Keep this code until we collect — it reopens this door if you need to add
+something. When your laundry is back we'll send you a new code and locker number.
 ```
+
+> **The last line was wrong until 24 Dec 2026 and must be resubmitted.** It
+> read "the same one opens your locker when your laundry comes back", which the
+> product has never done: her door returns to the pool the moment the driver
+> empties it, and the return leg issues a fresh NetCode for whichever door is
+> free. `locker_ready` below has always warned her the locker may differ, so
+> the two templates contradicted each other. If this template was approved with
+> the old wording, the approved copy is still wrong — edit it in the Content
+> Template Builder and resubmit before the first real bank goes live.
 
 > **The second line of the instruction is the one that matters and it is
 > counterintuitive.** In NetCode Public mode the compartment sits unlocked and

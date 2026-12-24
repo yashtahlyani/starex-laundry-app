@@ -312,7 +312,14 @@ function lockerInstruction(purpose: "dropoff" | "pickup", compartment: string) {
           "Close the door.",
           "Type your code on the keypad to lock it.",
         ],
-        keep: "Keep this code — the same one opens your locker when your laundry comes back clean.",
+        // NOT "the same one opens it when it comes back clean". It does not.
+        // Her door goes back into the pool the moment the driver empties it,
+        // and the return leg issues a fresh NetCode for whichever door is
+        // free -- which is exactly what the pickup branch below has always
+        // told her. This sentence was promising the opposite in the one
+        // message she keeps, so she would arrive at the wrong door with a
+        // dead code and conclude we had lost her laundry.
+        keep: "Keep this code until we collect — it reopens this door if you need to add something. When your laundry is back we'll send you a new code and locker number.",
       }
     : {
         heading: "Your laundry is back",

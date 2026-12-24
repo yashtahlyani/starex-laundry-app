@@ -112,7 +112,7 @@ export default async function LockersPage() {
             color: "#555", maxWidth: 620, margin: "0 0 8px",
           }}>
             No waiting in for a driver. Leave your bag in the locker bank in your lobby,
-            and collect it from the same door when it comes back clean.
+            and collect it from the same bank when it comes back clean.
             {someBankWaives && (
               <>
                 <strong style={{ color: "#111" }}>
@@ -136,7 +136,12 @@ export default async function LockersPage() {
             {[
               { Icon: MapPin, title: "Book in a minute", desc: "Pick your building below and tell us what's in the bag. You get a door number and a code straight away." },
               { Icon: PackageCheck, title: "Leave your bag", desc: "The door is already open. Put the bag in, shut it, and type your code to lock it." },
-              { Icon: Clock, title: "Collect it clean", desc: "We message you when it's back. The same code opens the same door." },
+              // Not "the same code opens the same door". The door returns to
+              // the pool as soon as the driver empties it -- that is what lets
+              // six doors serve a whole building -- so the return leg gets a
+              // fresh code and whichever door is free. Section 13 of the Terms
+              // has always said this; the marketing copy did not.
+              { Icon: Clock, title: "Collect it clean", desc: "We message you a new code when it's back. It may be a different door, so check the message." },
             ].map(({ Icon, title, desc }, i) => (
               <div key={title} style={{
                 border: "1px solid #ECECEC", borderRadius: 14, padding: "22px 20px", background: "#FFFFFF",

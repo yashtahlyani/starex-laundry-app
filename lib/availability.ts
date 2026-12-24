@@ -132,5 +132,11 @@ export function fullyClosedDates(windows: ClosedWindow[], allSlots: string[]): s
 export const BLOCKED_CUSTOMER_MESSAGE =
   `We can't complete this booking online. Please call us on ${PHONE} and we'll help you directly.`;
 
+/* Framed as demand, not as a shut door. The owner closes a date or a window
+ * when the vans are already committed, which is what "fully booked" means --
+ * and a customer who reads "we're closed" wonders whether we are still
+ * trading at all, where one who reads "fully booked" simply picks again.
+ * It names both escapes (another window, another day) because a closed window
+ * usually leaves the rest of the same date open. */
 export const CLOSED_WINDOW_MESSAGE =
-  "We're not accepting pickups in that window. Please choose another date or time.";
+  "We're fully booked in that window. Please pick another time or another day.";

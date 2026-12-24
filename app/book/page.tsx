@@ -550,9 +550,26 @@ function BookPageInner() {
                   fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
                   lineHeight: 1.65, color: "#6B6B6B", margin: 0,
                 }}>
+                  {/* This used to say the same code opens it again when the
+                      laundry comes back. It does not, and the Terms already
+                      said so: issueReturnCode() allocates a FRESH door and
+                      spends a credit on a NEW code, because the door you used
+                      goes back into the pool the moment the driver empties it
+                      -- it has to, or a six-door bank would serve six orders a
+                      week. Telling her otherwise sends her back to a locker
+                      someone else is now using, with a code that will not
+                      open it. */}
                   Put your bag in {issuedLocker.compartment}, close the door, then type
-                  your code to lock it. The same code opens it again when your
-                  laundry comes back clean &mdash; keep it.
+                  your code to lock it. The same code reopens this door if you need to
+                  add something before we collect.
+                </p>
+                <p style={{
+                  fontFamily: "Kodchasan, sans-serif", fontSize: "0.9375rem",
+                  lineHeight: 1.65, color: "#6B6B6B", margin: "10px 0 0",
+                }}>
+                  <strong style={{ color: "#161616" }}>When it comes back clean we send a
+                  new code</strong> &mdash; and it may be a different door, so check that
+                  message rather than coming back to {issuedLocker.compartment}.
                 </p>
               </div>
 
@@ -933,11 +950,15 @@ function BookPageInner() {
                   <label style={labelStyle}><Clock size={13} style={{ display: "inline", marginRight: 6 }} />{form.service === "detailing" ? "Appointment Window" : "Time Window"}</label>
                   {availableTimeSlots.length === 0 ? (
                     <p style={{ color: "#6B6B6B", fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem" }}>
-                      {/* "Closed" and "too late in the day" are different
-                          things to a customer: one means pick another date,
-                          the other means pick a later one today. */}
+                      {/* A fully booked day and "too late in the day" are
+                          different things to a customer: one means pick
+                          another date, the other means today has simply run
+                          out. Neither says "closed" -- the owner shuts a date
+                          when the vans are already spoken for, and reading
+                          that we are busy keeps the shop open in the
+                          customer's mind while it moves her to a free slot. */}
                       {dateFullyClosed
-                        ? "We're closed for pickups on that date — please choose another day."
+                        ? "We're fully booked on that date — please choose another day."
                         : form.service === "detailing"
                           ? "No appointment windows left for today — please choose another date."
                           : "No pickup windows left for today — please choose another date."}

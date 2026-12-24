@@ -65,8 +65,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
     // result is a promise too, and it is the one a resident sees before any
     // of the page's own wording.
     description: site.waive_minimum
-      ? `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. No minimum order, free pickup and delivery, and the same code opens your door when it comes back clean.`
-      : `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. Free pickup and delivery, and the same code opens your door when it comes back clean.`,
+      ? `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. No minimum order, free pickup and delivery, and a fresh code when your laundry comes back clean.`
+      : `Drop your laundry in the Starex locker bank at ${site.building}, ${site.address}. Free pickup and delivery, and a fresh code when your laundry comes back clean.`,
     alternates: { canonical: `/lockers/${site.slug}` },
   };
 }
