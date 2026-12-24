@@ -22,7 +22,7 @@
 //    wonder whether the shop is trading at all; telling her we are fully
 //    booked moves her to a free slot instead.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 let fails = 0;
 const check = (name, ok, got) => {
@@ -32,23 +32,46 @@ const check = (name, ok, got) => {
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
-// Everything a customer can read. Staff surfaces are deliberately excluded:
-// the run board and the driver's order screen DO hand one person one code for
-// one door within a single leg, so "the same code" is correct there.
+// Every file is checked unless it is named below. The first version of this
+// script carried a hand-written list of customer-facing pages instead, and
+// the list is what failed: it missed app/order/page.tsx, the tracking screen
+// she refreshes right after booking, which went on telling her to keep a code
+// that would be dead. A list of what to check is a list of what to forget, so
+// the default is now "checked" and every exemption has to say why.
+const SOURCE_ROOTS = ["app", "components", "lib"];
+
+// Staff surfaces, where "the same code" is correct and must stay. Within a
+// single leg the same digits really do lock and unlock -- that is NetCode
+// Public mode -- so the driver's screen and the run board are right to say
+// the customer was sent the same code they are looking at.
+const STAFF_FACING = new Set([
+  "app/api/lockers/orders/[code]/route.ts",   // driver's door screen
+  "components/LockerRunBoard.tsx",            // owner's run board
+  "components/AdminNewBooking.tsx",           // owner booking on her behalf
+  "lib/codelocks.ts",                         // API client, explains the mode
+  "lib/repositories/locker.repository.ts",    // allocation internals
+  "lib/services/locker.service.ts",           // ditto
+]);
+
+const walk = (dir) => {
+  const out = [];
+  for (const entry of readdirSync(new URL(`../${dir}/`, import.meta.url), { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...walk(rel));
+    else if (/\.(tsx?|mjs)$/.test(entry.name)) out.push(rel);
+  }
+  return out;
+};
+
 const CUSTOMER_FACING = [
-  "app/page.tsx",
-  "app/lockers/page.tsx",
-  "app/lockers/layout.tsx",
-  "app/lockers/[slug]/page.tsx",
-  "app/book/page.tsx",
-  "app/terms/page.tsx",
-  "lib/notifications.ts",
-  "lib/lockers.ts",
-  "components/LockerEntry.tsx",
-  "components/LockerNoMinimumModal.tsx",
-  "components/BookHeadline.tsx",
+  ...SOURCE_ROOTS.flatMap(walk).filter((rel) => !STAFF_FACING.has(rel)),
   "supabase/whatsapp-templates/README.md",
 ];
+
+check("every source file is covered unless exempted",
+  CUSTOMER_FACING.length > 80 && CUSTOMER_FACING.includes("app/order/page.tsx"),
+  `${CUSTOMER_FACING.length} files checked, ${STAFF_FACING.size} staff surfaces exempt`);
 
 console.log("--- the return leg issues a NEW code ---\n");
 

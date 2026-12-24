@@ -52,8 +52,31 @@ import { createHash } from "crypto";
  * so nothing can mistake it for a code that opens a real door.
  */
 
-const NETCODE_BASE = "https://api-connect.codelocks.io/n/4";
-const UTILITY_BASE = "https://api-connect.codelocks.io/u/4";
+const API_HOST = "https://api-connect.codelocks.io";
+const NETCODE_BASE = `${API_HOST}/n/4`;
+const UTILITY_BASE = `${API_HOST}/u/4`;
+
+/**
+ * The only endpoint on this API that answers without a key.
+ *
+ * It sits at the ROOT, not on either versioned plane, and it answers in plain
+ * text: `healthy`. Probed against the live service 25 Dec 2026, which is how
+ * the mistake below came to light.
+ *
+ *   GET /ping        -> 200 "healthy"
+ *   GET /u/4/ping    -> 403 {"message":"Forbidden"}
+ *   GET /n/4/ping    -> 403 {"message":"Missing Authentication Token"}
+ *
+ * The two 403s are not the same answer. API Gateway says "Missing
+ * Authentication Token" when nothing is routed at that path at all, and
+ * "Forbidden" when a route exists but the API key is absent or rejected. So
+ * /u/4/ping is a real endpoint that needs the key, and calling it
+ * unauthenticated -- which is what this file used to do -- could only ever
+ * return false. A health check that is wired to fail reports an outage at
+ * Codelocks during every one of our own outages, and the person reading it
+ * goes looking in the wrong building.
+ */
+const HEALTH_URL = `${API_HOST}/ping`;
 
 /** The model fitted in our banks. KL1060C2 returns 7-digit codes, no prefix. */
 export const LOCK_MODEL = "KL1060C2" as const;
@@ -293,11 +316,24 @@ export async function whoami(): Promise<unknown> {
   return call(`${UTILITY_BASE}/whoami`);
 }
 
-/** Free and unauthenticated — is the service up at all. */
+/**
+ * Free and unauthenticated — is the service up at all.
+ *
+ * Deliberately not routed through `call()`: the answer is plain text, and a
+ * 200 alone is not evidence of health. A captive portal, a proxy error page
+ * or a parked domain all return 200 with a body, so the body is what is
+ * checked. No key is sent, so this stays honest about Codelocks rather than
+ * about our own credentials.
+ */
 export async function ping(): Promise<boolean> {
   try {
-    await call(`${UTILITY_BASE}/ping`, { authenticated: false });
-    return true;
+    const res = await fetch(HEALTH_URL, {
+      headers: { Accept: "text/plain" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return false;
+    return /healthy/i.test((await res.text()).trim());
   } catch {
     return false;
   }

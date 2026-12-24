@@ -240,7 +240,7 @@ function OrderTracker() {
                   </p>
                   <p className="text-sm font-body text-[#6B6B6B] mt-1.5 leading-relaxed">
                     {locker.purpose === "dropoff"
-                      ? <>Put your bag in {locker.compartment}, close the door, then type your code to lock it. Keep the code — the same one opens it again when your laundry comes back.</>
+                      ? <>Put your bag in {locker.compartment}, close the door, then type your code to lock it. It reopens this door if you need to add something before we collect — and when your laundry is back we&rsquo;ll send a new code and locker number.</>
                       : <>Go to {locker.compartment} and type your code to open it. This may not be the locker you dropped off at, so check the number.</>}
                   </p>
                 </div>
