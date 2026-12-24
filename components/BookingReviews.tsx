@@ -92,6 +92,10 @@ export default function BookingReviews() {
             <blockquote style={{
               margin: 0, fontFamily: "Kodchasan, sans-serif", fontSize: "0.83rem",
               color: "#4A4A4A", lineHeight: 1.6,
+              // Some reviewers wrote in paragraphs. Collapsing their line
+              // breaks to fit a compact card would be editing the review,
+              // which is the one thing lib/reviews.ts forbids.
+              whiteSpace: "pre-wrap",
             }}>
               {r.text}
             </blockquote>

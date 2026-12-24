@@ -1,3 +1,5 @@
+import { GOOGLE_PLACE_ID } from "./reviews";
+
 // Public origin used in SEO surfaces (sitemap, robots, OG/metadata).
 // Follows NEXT_PUBLIC_SITE_URL when it's a real https origin — so once the
 // client attaches their custom domain and updates that env var, every SEO
@@ -122,13 +124,18 @@ export const GOOGLE_REVIEWS: {
   reviewCount: number | null;
 } = {
   profileUrl: "https://www.google.com/search?kgmid=/g/11z90pm234",
-  // Needs the Place ID (not the kgmid), which isn't in the link supplied —
-  // left blank rather than built into a URL that would 404.
-  writeReviewUrl: "",
+  // Google's own review form for this Place ID. It was blank because the link
+  // the owner supplied carried a kgmid rather than a Place ID -- but the Place
+  // ID has been sitting in lib/reviews.ts since October, confirmed again
+  // against Maps on 25 Dec 2026, so this link could always have been built.
+  // Nothing linked to it, which for a business sitting on 40 five-star
+  // reviews was the cheapest growth lever on the site left switched off.
+  writeReviewUrl: `https://search.google.com/local/writereview?placeid=${GOOGLE_PLACE_ID}`,
   ratingValue: 5,
-  // 19 as of 24 Oct 2026, read off the owner's own Business Profile panel.
-  // It was 17 six days earlier — which is exactly why a hand-typed count is
-  // the wrong long-term answer. A Google Cloud key with the Places API
-  // enabled makes this update itself; see lib/reviews.ts.
-  reviewCount: 19,
+  // 40 as of 25 Dec 2026, read from the Business Profile. It was 19 on 24 Oct
+  // and 17 six days before that -- more than doubled in two months, which is
+  // exactly why a hand-typed count is the wrong long-term answer. A Google
+  // Cloud key with the Places API enabled makes this update itself; the live
+  // path is already wired and waiting for the key. See lib/reviews.ts.
+  reviewCount: 40,
 };

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { MANUAL_REVIEWS } from "@/lib/reviews";
+import { MANUAL_REVIEWS, relativeTimeFrom } from "@/lib/reviews";
 import { GOOGLE_REVIEWS } from "@/lib/site";
 import { fetchGooglePlace } from "@/lib/googlePlaces";
 
@@ -34,7 +34,14 @@ export async function GET() {
   // live rating is still passed on so the badge stays current.
   return NextResponse.json({
     source: MANUAL_REVIEWS.length ? "manual" : "none",
-    reviews: MANUAL_REVIEWS,
+    // Derived here, not stored: every hand-entered review carries the date it
+    // was published, so the "a month ago" a visitor reads is computed now and
+    // is still true next month.
+    reviews: MANUAL_REVIEWS.map(r => ({
+      ...r,
+      relativeTime: r.relativeTime
+        ?? (r.publishedAt ? relativeTimeFrom(r.publishedAt) ?? undefined : undefined),
+    })),
     // Falls back to the figures configured in lib/site.ts so the section
     // header still reads "5.0 from 19 Google reviews" without a key.
     rating: place?.rating ?? GOOGLE_REVIEWS.ratingValue ?? null,
