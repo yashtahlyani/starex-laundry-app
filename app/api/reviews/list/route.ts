@@ -42,8 +42,9 @@ export async function GET() {
       relativeTime: r.relativeTime
         ?? (r.publishedAt ? relativeTimeFrom(r.publishedAt) ?? undefined : undefined),
     })),
-    // Falls back to the figures configured in lib/site.ts so the section
-    // header still reads "5.0 from 19 Google reviews" without a key.
+    // place?.rating is the live figure and is what actually lands here: the
+    // key is set, so Google answers with the rating and count and omits only
+    // the review text. lib/site.ts is the fallback for an outage.
     rating: place?.rating ?? GOOGLE_REVIEWS.ratingValue ?? null,
     reviewCount: place?.reviewCount ?? GOOGLE_REVIEWS.reviewCount ?? null,
     profileUrl: place?.profileUrl ?? GOOGLE_REVIEWS.profileUrl ?? null,

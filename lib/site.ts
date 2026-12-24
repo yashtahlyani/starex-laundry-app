@@ -105,15 +105,25 @@ export const SOCIAL_LINKS: { instagram: string; twitter: string; facebook: strin
 // Business Profile link the owner sent on 16 Oct. It survives name and
 // address edits, unlike a maps.google URL with coordinates in it.
 //
-// ratingValue / reviewCount are reported by the owner from their own Business
-// Profile (16 Oct 2026: 5.0 from 17 reviews). Google blocks automated reads of
-// the knowledge panel, so these cannot be fetched or checked from here.
+// ratingValue / reviewCount ARE NOT WHAT THE SITE SHOWS. A Places API key is
+// configured in Vercel, so /api/reviews/summary reads the rating and the count
+// live from the Business Profile on every request and never reaches these two
+// values. Verified on production 25 Dec 2026: the response carries the API's
+// own googleMapsUri (maps.google.com/?cid=...&g_mp=...), which the fallback
+// below cannot produce — it holds a kgmid search URL instead.
 //
-// THEY ARE A SNAPSHOT AND WILL GO STALE. Every new review moves the real
-// figure, and a rating on the site that no longer matches the profile is
-// worse than none — update both numbers whenever the profile changes. To stop
-// maintaining them by hand, add a Google Places API key and fetch
-// rating/user_ratings_total live in /api/reviews/summary.
+// They remain the fallback for a revoked key, a quota stop or a Places outage,
+// so keep them roughly current — but editing them changes nothing a visitor
+// sees while the key is working. Check which path is live with:
+//   curl -s https://starexlaundrydryclean.ca/api/reviews/summary
+// A profileUrl of maps.google.com/?cid=... means Google answered; the kgmid URL
+// means it did not and these numbers are the ones on screen.
+//
+// Review TEXT is the part that is still hand-maintained. It belongs to the
+// Places "Enterprise + Atmosphere" SKU and needs billing enabled, so Google
+// returns 200 and simply omits the field. Until that is enabled the quotes a
+// visitor reads come from MANUAL_REVIEWS in lib/reviews.ts, and those DO go
+// stale — they are the thing to refresh when the profile gains reviews.
 //
 // (There is an unrelated "Starex Drycleaners" trading elsewhere — its rating
 // is not this business's and must never be used here.)
@@ -132,10 +142,9 @@ export const GOOGLE_REVIEWS: {
   // reviews was the cheapest growth lever on the site left switched off.
   writeReviewUrl: `https://search.google.com/local/writereview?placeid=${GOOGLE_PLACE_ID}`,
   ratingValue: 5,
-  // 40 as of 25 Dec 2026, read from the Business Profile. It was 19 on 24 Oct
-  // and 17 six days before that -- more than doubled in two months, which is
-  // exactly why a hand-typed count is the wrong long-term answer. A Google
-  // Cloud key with the Places API enabled makes this update itself; the live
-  // path is already wired and waiting for the key. See lib/reviews.ts.
+  // 40 as of 25 Dec 2026, matching what the live Places call returns. It was
+  // 19 on 24 Oct and 17 six days before that. The key is set and the live path
+  // already answers, so this is the fallback only — kept in step so a Places
+  // outage cannot drop the badge back two months. See lib/reviews.ts.
   reviewCount: 40,
 };

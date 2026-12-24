@@ -134,5 +134,58 @@ check("the reason is recorded where someone would add it",
   /self-serving/i.test(schema) && /review-snippet/.test(schema),
   "with the link to Google's own wording, so it is not re-litigated from memory");
 
+console.log("\n--- and the notes say which path is actually live ---\n");
+
+// This section exists because I got it wrong. The hand-typed count in
+// lib/site.ts looked like what the badge displayed, so a commit message
+// claimed the badge had been reading "5.0 from 19" for two months. It had
+// not: GOOGLE_PLACES_API_KEY is set in Vercel and /api/reviews/summary has
+// been answering from the live Places call, returning the API's own
+// googleMapsUri. Confirmed on production 25 Dec 2026. The hand-typed numbers
+// are the fallback, and editing them changes nothing a visitor sees.
+//
+// So the guard is on the prose: no file may tell the next reader that the key
+// is missing, because acting on that means wiring up something already wired
+// -- or worse, "fixing" a stale badge that is not stale.
+const site = readFileSync(new URL("../lib/site.ts", import.meta.url), "utf8");
+const listRoute = readFileSync(new URL("../app/api/reviews/list/route.ts", import.meta.url), "utf8");
+const summaryRoute = readFileSync(new URL("../app/api/reviews/summary/route.ts", import.meta.url), "utf8");
+
+const WRONG_ABOUT_THE_KEY = [
+  /waiting for the key/i,
+  /without a key/i,
+  /Google blocks automated reads/i,
+  /cannot be fetched or checked from here/i,
+  /add a Google Places API key and fetch/i,
+];
+
+for (const [name, text] of [["lib/site.ts", site], ["the list route", listRoute], ["the summary route", summaryRoute]]) {
+  const hit = WRONG_ABOUT_THE_KEY.find(re => re.test(text));
+  check(`${name} does not claim the Places key is missing`,
+    !hit,
+    hit ? `says: ${(text.match(hit) || [])[0]}` : "it is set, and the live path is what answers");
+}
+
+check("lib/site.ts says the hand-typed figures are the fallback",
+  /fallback/i.test(site) && /ARE NOT WHAT THE SITE SHOWS/.test(site),
+  "so nobody edits them expecting the badge to move");
+
+check("it records how to tell which path served the number",
+  /api\/reviews\/summary/.test(site) && /cid=/.test(site),
+  "a maps.google.com/?cid=... profileUrl only the live Places call produces");
+
+// The fallback must still be worth falling back to: if Places goes down, the
+// badge shows these numbers, so they cannot be left at a two-month-old value.
+check("the fallback figures are not obviously stale",
+  GOOGLE_REVIEWS.ratingValue === 5 && (GOOGLE_REVIEWS.reviewCount ?? 0) >= 40,
+  `${GOOGLE_REVIEWS.ratingValue} from ${GOOGLE_REVIEWS.reviewCount} -- matches the live call on 25 Dec 2026`);
+
+// Review text is the part that genuinely is hand-maintained, and the reason
+// why is a billing SKU, not a missing key. Someone who conflates the two will
+// go looking for a key that is already there.
+check("the text/rating split is written down",
+  /Atmosphere/.test(site) || /Atmosphere/.test(listRoute),
+  "rating and count come live; review TEXT needs billing enabled");
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll review checks passed.");
 process.exit(fails ? 1 : 0);
