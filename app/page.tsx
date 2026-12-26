@@ -142,6 +142,7 @@ export default function Home() {
               // hero, a dead click is not.
               exit={{ opacity: 0, transition: { delay: 0, duration: 0.2 } }}
               transition={{ delay: 1.2, duration: 0.4, ease }}
+              className="promo-strip"
               style={{
                 background: "var(--brand)",
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -176,7 +177,21 @@ export default function Home() {
                   written for residents of a building that already has one. */}
               <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem", color: "#FFFFFF", margin: 0, textAlign: "center" }}>
                 <Lock size={14} aria-hidden style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />
-                <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700 }}>Have a location?</strong> Install a Starex laundry locker in your building — earn extra income, zero work, free for residents.
+                <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700 }}>Have a location?</strong>{" "}
+                {/* Two lengths of the same sentence, swapped by CSS at 600px.
+                    The full one is the client's wording exactly. On a 390px
+                    phone it ran to three lines and the strip stood 137px tall
+                    — a sixth of the screen before the hero even started — so
+                    the short one drops "in your building" and "free for
+                    residents" and holds two lines. What it keeps is the part
+                    a building owner is reading for: the income and the fact
+                    that it is no work for them.
+
+                    Both are in the HTML and one is display:none. That is the
+                    point: no JavaScript, no width measurement, nothing that
+                    can flash the wrong copy before it corrects itself. */}
+                <span className="promo-full">Install a Starex laundry locker in your building — earn extra income, zero work, free for residents.</span>
+                <span className="promo-short">Install a Starex laundry locker — earn extra income, zero work.</span>
               </p>
               <a href={PHONE_HREF} style={{
                 fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.8125rem",
@@ -766,6 +781,16 @@ export default function Home() {
       </section>
 
       <style>{`
+        /* The long form of the locker strip is the default; the short one is
+           revealed below. Keep this pair in step with the two spans above. */
+        .promo-short { display: none; }
+        @media (max-width: 600px) {
+          .promo-full  { display: none !important; }
+          .promo-short { display: inline !important; }
+          /* Tighter too: at this width the Call button always takes its own
+             row, so the default 16px gap and 10px padding read as dead space. */
+          .promo-strip { gap: 10px !important; padding: 9px 16px !important; }
+        }
         @media (max-width: 900px) {
           .hero-grid   { grid-template-columns: 1fr !important; }
           .hero-panel  { display: none !important; }

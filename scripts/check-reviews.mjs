@@ -187,5 +187,42 @@ check("the text/rating split is written down",
   /Atmosphere/.test(site) || /Atmosphere/.test(listRoute),
   "rating and count come live; review TEXT needs billing enabled");
 
+console.log("\n--- and the ask reaches the customer where she is ---\n");
+
+// One rating across 102 orders to 26 Dec 2026. The rating card is on /order,
+// which a customer opens while she is WAITING -- once her laundry is back she
+// has no reason to return to it. So the ask also rides the delivered email.
+const notif = readFileSync(new URL("../lib/notifications.ts", import.meta.url), "utf8");
+
+check("the delivered email carries the review ask",
+  /function reviewAskHtml/.test(notif) && /status === "delivered" \? reviewAskHtml\(\)/.test(notif),
+  "the one message she opens after the order is finished");
+
+check("it uses the real Google review link",
+  /GOOGLE_REVIEWS\.writeReviewUrl/.test(notif),
+  "the same Place ID link as the rating card, not a hand-typed URL");
+
+check("only the delivered email carries it",
+  (notif.match(/reviewAskHtml\(\)/g) || []).length === 2,
+  "one definition, one call site -- picked up / confirmed / cancelled stay clean");
+
+// The gating rule again, this time in email. Everyone who received their
+// laundry gets the same link; nothing about the order decides who is asked.
+const askFn = notif.slice(notif.indexOf("function reviewAskHtml"), notif.indexOf("function buildStatusEmailHtml"));
+check("the email ask is not conditional on how it went",
+  !/rating/i.test(askFn) && !/happy|satisf|unhappy/i.test(askFn),
+  "no rating, no sentiment test -- the only guard is whether a URL is configured");
+
+check("the support route is offered on the same terms",
+  /put it right/i.test(askFn) && /Reply to this email/i.test(askFn),
+  "help is unconditional too, so it is an offer and not a filter");
+
+// A customer-facing link that 404s is worse than no link. The configured URL
+// must at least be the documented Google review endpoint carrying our Place ID.
+check("the link is Google's own review endpoint",
+  GOOGLE_REVIEWS.writeReviewUrl.startsWith("https://search.google.com/local/writereview?placeid=")
+    && GOOGLE_REVIEWS.writeReviewUrl.endsWith(GOOGLE_PLACE_ID),
+  "search.google.com/local/writereview?placeid=" + GOOGLE_PLACE_ID);
+
 console.log(fails ? `\n${fails} FAILED` : "\nAll review checks passed.");
 process.exit(fails ? 1 : 0);

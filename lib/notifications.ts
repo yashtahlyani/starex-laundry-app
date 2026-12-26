@@ -2,7 +2,7 @@ import { Resend } from "resend";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 import { BUSINESS_NAME } from "./pricing";
 import { CANCELLATION_FEES, type NoticeBand } from "./cancellation";
-import { SITE_ORIGIN, CONTACT } from "./site";
+import { SITE_ORIGIN, CONTACT, GOOGLE_REVIEWS } from "./site";
 import { isMetaTestNumber } from "./whatsappSender";
 
 // Undefined until RESEND_API_KEY is set — email sends are skipped gracefully until then,
@@ -643,7 +643,7 @@ async function sendStatusEmail(
       to: customerEmail,
       replyTo: REPLY_TO,
       subject: `${msg.subject} — Order ${orderCode}`,
-      html: buildStatusEmailHtml(customerName, orderCode, body),
+      html: buildStatusEmailHtml(customerName, orderCode, body, status),
     });
     await logNotification(orderId, "email", status, error ? "failed" : "sent", data?.id);
   } catch {
@@ -921,7 +921,40 @@ function buildBookingEmailHtml(p: BookingNotificationPayload) {
   return emailShell(content);
 }
 
-function buildStatusEmailHtml(customerName: string, orderCode: string, bodyText: string) {
+/**
+ * The review ask, on the delivered email only.
+ *
+ * Why here rather than only on the tracking page: of 102 orders to 26 Dec
+ * 2026, exactly ONE customer had left a rating. The rating card lives on
+ * /order, which a customer opens while she is waiting — by the time the
+ * laundry is back she has no reason to go there again. The delivered email
+ * is the one moment she is both thinking about us and finished with us.
+ *
+ * NOT GATED, and it has to stay that way. Google's policy forbids soliciting
+ * reviews selectively from the customers you believe are happy, so every
+ * delivered order gets this same link regardless of anything we know about
+ * how the order went. The support line below it is offered on exactly the
+ * same terms — to everyone, unconditionally — which is what keeps it an
+ * offer of help rather than a filter on who reaches Google.
+ *
+ * Email only. The WhatsApp side is a pre-approved Meta template and its
+ * wording cannot be changed from here; see supabase/whatsapp-templates.
+ */
+function reviewAskHtml(): string {
+  if (!GOOGLE_REVIEWS.writeReviewUrl) return "";
+  return `
+    <div style="margin-top:28px;padding-top:24px;border-top:1px solid #ececec;">
+      <p style="margin:0 0 6px;color:#161616;font-size:15px;font-weight:700;">How did we do?</p>
+      <p style="margin:0 0 16px;color:#555;font-size:14px;line-height:1.55;">Reviews are how most new customers find us. If you have a minute, we would be very grateful for one.</p>
+      <a href="${GOOGLE_REVIEWS.writeReviewUrl}"
+         style="display:inline-block;background:#ffffff;border:2px solid #ED1D24;color:#ED1D24;text-decoration:none;padding:11px 22px;border-radius:8px;font-weight:700;font-size:14px;">
+        Leave a Google review
+      </a>
+      <p style="margin:16px 0 0;color:#888;font-size:13px;line-height:1.55;">Anything not right? Reply to this email or call <a href="tel:${CONTACT.phoneHref}" style="color:#ED1D24;text-decoration:none;font-weight:600;">${CONTACT.phone}</a> and we will put it right.</p>
+    </div>`;
+}
+
+function buildStatusEmailHtml(customerName: string, orderCode: string, bodyText: string, status?: string) {
   const content = `
     <p style="margin:0 0 16px;color:#555;font-size:15px;line-height:1.5;">Hi ${escapeHtml(customerName)},</p>
     <p style="margin:0 0 24px;color:#1a1a2e;font-size:16px;line-height:1.6;font-weight:500;">${bodyText}</p>
@@ -929,7 +962,7 @@ function buildStatusEmailHtml(customerName: string, orderCode: string, bodyText:
     <a href="${SITE_URL}/order"
        style="display:block;background:#ED1D24;color:#ffffff;text-decoration:none;text-align:center;padding:14px 24px;border-radius:8px;font-weight:600;font-size:15px;">
       Track My Order →
-    </a>`;
+    </a>${status === "delivered" ? reviewAskHtml() : ""}`;
 
   return emailShell(content);
 }
