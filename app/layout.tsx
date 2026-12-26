@@ -65,8 +65,14 @@ export const metadata: Metadata = {
   // root layout covers it, and a stray tag on /pricing costs nothing.
   //
   // SAFE TO DELETE once the Hub shows the profile as verified.
+  //
+  // CHARACTER 26 IS A LOWERCASE L, NOT A CAPITAL I. It went live as a capital
+  // I on 26 Dec, read off a screenshot, and the client caught it within the
+  // hour: "Website has: ...DuIX7I... Correct is: ...DulX7I...". In the chat
+  // font the two glyphs are indistinguishable. If this ever has to be
+  // re-entered, get it as copied text, never from an image.
   other: {
-    "business-profile-verification": "w3JIgSRDM4Qz2iARQ_y5RJxDuIX7I-FRtbzuPTd7W2s",
+    "business-profile-verification": "w3JIgSRDM4Qz2iARQ_y5RJxDulX7I-FRtbzuPTd7W2s",
   },
   // Search Console ownership. Only emitted once GOOGLE_SITE_VERIFICATION is
   // set; verifying through the GA property instead makes this unnecessary.
