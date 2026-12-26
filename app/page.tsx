@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, CheckCircle, Shield, Leaf, Clock, X, XCircle, Lock } from "lucide-react";
-import { HST_LABEL, DRY_CLEAN_COMBO } from "@/lib/pricing";
+import { HST_LABEL, DRY_CLEAN_COMBO, PHONE, PHONE_HREF } from "@/lib/pricing";
 import { BUSINESS_JSON_LD } from "@/lib/schema";
 import TrustBadge from "@/components/TrustBadge";
 import ReviewsSection from "@/components/ReviewsSection";
@@ -145,24 +145,45 @@ export default function Home() {
               style={{
                 background: "var(--brand)",
                 display: "flex", alignItems: "center", justifyContent: "center",
+                // The locker copy is roughly twice the length of the combo line
+                // it replaced, so the row has to be allowed to break rather
+                // than squeeze the sentence into a column beside the button.
+                flexWrap: "wrap",
                 padding: "10px 24px", gap: 16,
               }}
             >
-              {/* This bar used to advertise the $40 minimum order value — the
-                  single most valuable strip on the site spent stating a barrier
-                  to entry. Two customers in Sept 2026 found us through Google,
-                  never saw the combo, and paid more for less: one paid $40 for a
-                  single duvet, when $50 covers that duvet plus 4 garments.
-                  The offer goes here instead (per client, 2026-09-29). */}
-              <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem", color: "#FFFFFF", margin: 0 }}>
-                🍁 <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700 }}>Dry cleaning: 5 pieces for $50</strong> — including a blanket or quilt.
+              {/* This bar has carried three things. First the $40 minimum —
+                  the most valuable strip on the site spent stating a barrier to
+                  entry. Then the 5-for-$50 combo, after two customers in Sept
+                  2026 found us through Google, never saw it, and paid more for
+                  less. Now the locker-siting pitch, per the client on 25 Dec
+                  2026: "put this banner on top ... delete that old banner
+                  (offer is going on just give that space to locker location
+                  ad)".
+
+                  THE COMBO IS NOT WITHDRAWN. It keeps the /offer page, the nav
+                  pill, the hero subheading, the pricing table and the booking
+                  summary — it loses this strip and nothing else. Anyone reading
+                  this later: do not "restore" the offer here on the assumption
+                  it was dropped by accident.
+
+                  The audience is also different from the rest of the page.
+                  Every other word on this site is written for someone with
+                  laundry; this sentence is for a building owner or property
+                  manager. That is why it ends in a phone number instead of a
+                  booking link — siting a locker bank is a conversation, not a
+                  checkout — and why it does not point at /lockers, which is
+                  written for residents of a building that already has one. */}
+              <p style={{ fontFamily: "Kodchasan, sans-serif", fontSize: "0.875rem", color: "#FFFFFF", margin: 0, textAlign: "center" }}>
+                <Lock size={14} aria-hidden style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />
+                <strong style={{ fontFamily: "Poppins, sans-serif", fontWeight: 700 }}>Have a location?</strong> Install a Starex laundry locker in your building — earn extra income, zero work, free for residents.
               </p>
-              <a href="/offer" style={{
+              <a href={PHONE_HREF} style={{
                 fontFamily: "Poppins, sans-serif", fontWeight: 700, fontSize: "0.8125rem",
                 color: "var(--brand)", background: "#FFFFFF",
                 padding: "4px 14px", borderRadius: 999, textDecoration: "none", whiteSpace: "nowrap",
               }}>
-                See the offer →
+                Call {PHONE}
               </a>
               <button
                 onClick={() => setPromoDismissed(true)}

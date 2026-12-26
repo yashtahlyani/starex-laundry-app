@@ -49,6 +49,25 @@ export const metadata: Metadata = {
   // search engines at the one canonical hostname now that both the apex
   // domain and www resolve to identical live content.
   alternates: { canonical: "/" },
+  // ChatGPT Business Hub ownership check (client, 25 Dec 2026). Confirmed
+  // against the published format: <meta name="business-profile-verification"
+  // content="..."> is what the Hub issues, and the token is a base64url
+  // 32-byte value, which is why it is 43 characters.
+  //
+  // Hardcoded, not read from an env var, deliberately. The token expired
+  // 26 Dec 2026 19:22, and an env var would have needed someone to open
+  // Vercel and redeploy before then — two secrets asked for on 24 Dec were
+  // still unset on the 26th, so that route would have missed the window.
+  // It is not a credential: it proves domain control to the issuer and is
+  // meant to be readable by anyone who views source.
+  //
+  // Site-wide rather than homepage-only. The Hub checks the root URL, the
+  // root layout covers it, and a stray tag on /pricing costs nothing.
+  //
+  // SAFE TO DELETE once the Hub shows the profile as verified.
+  other: {
+    "business-profile-verification": "w3JIgSRDM4Qz2iARQ_y5RJxDuIX7I-FRtbzuPTd7W2s",
+  },
   // Search Console ownership. Only emitted once GOOGLE_SITE_VERIFICATION is
   // set; verifying through the GA property instead makes this unnecessary.
   ...(process.env.GOOGLE_SITE_VERIFICATION
